@@ -1,0 +1,248 @@
+"""
+midisidious: muunnostyökalujen testit (make test tai python3 -m unittest discover -s tests).
+Ajetaan projektin juuresta. Vain Pythonin vakiokirjasto.
+"""
+import os
+import random
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+os.chdir(ROOT)
+
+import lz               # noqa: E402
+import mid2c            # noqa: E402
+
+
+def write_tmp(text, suffix):
+    f = tempfile.NamedTemporaryFile("w", suffix=suffix, delete=False, encoding="utf-8")
+    f.write(text)
+    f.close()
+    return f.name
+
+
+
+def vlq(n):
+    out = [n & 0x7F]
+    n >>= 7
+    while n:
+        out.insert(0, 0x80 | (n & 0x7F))
+        n >>= 7
+    return bytes(out)
+
+
+def track(events):
+    """events: [(delta, bytes)] -> MTrk-lohko (loppumerkki lisätään)."""
+    body = b"".join(vlq(d) + e for d, e in events) + b"\x00\xff\x2f\x00"
+    return b"MTrk" + len(body).to_bytes(4, "big") + body
+
+
+def midi(tracks, fmt=1, div=480):
+    head = b"MThd" + (6).to_bytes(4, "big") + fmt.to_bytes(2, "big") + len(tracks).to_bytes(2, "big") + div.to_bytes(2, "big")
+    return head + b"".join(track(t) for t in tracks)
+
+
+def write_mid(data, cfg=None):
+    f = tempfile.NamedTemporaryFile("wb", suffix=".mid", delete=False)
+    f.write(data)
+    f.close()
+    if cfg is not None:
+        with open(mid2c.cfg_path(f.name), "w", encoding="utf-8") as c:
+            c.write(cfg)
+    return f.name
+
+
+TEMPO_120 = b"\xff\x51\x03\x07\xa1\x20"            # 500 000 us / neljännes
+TEMPO_60 = b"\xff\x51\x03\x0f\x42\x40"             # 1 000 000 us
+
+
+class Mid2cTest(unittest.TestCase):
+    def tearDown(self):
+        for p in getattr(self, "paths", []):
+            for q in (p, mid2c.cfg_path(p)):
+                if os.path.exists(q):
+                    os.remove(q)
+
+    def convert(self, data, cfg=None):
+        p = write_mid(data, cfg)
+        self.paths = getattr(self, "paths", []) + [p]
+        return mid2c.convert(p)
+
+    def test_notes_and_tempo_map(self):
+        # neljännes 120 bpm = 500 ms, sitten tempo 60 bpm: neljännes = 1000 ms
+        song = self.convert(midi([
+            [(0, TEMPO_120), (480, TEMPO_60)],
+            [(0, b"\x90\x3c\x64"), (480, b"\x80\x3c\x40"), (0, b"\x90\x3e\x50"), (480, b"\x90\x3e\x00")],
+        ]))
+        self.assertEqual(song["events"], [
+            (0, "MEV_ON", 0, 60, 100), (500, "MEV_OFF", 0, 60, 64),
+            (500, "MEV_ON", 0, 62, 80), (1500, "MEV_OFF", 0, 62, 0)])
+        self.assertEqual(song["length"], 1500)
+
+    def test_running_status_cc_bend_and_skips(self):
+        song = self.convert(midi([[
+            (0, b"\xf0\x03\x7e\x7f\xf7"),                  # SysEx ohitetaan
+            (0, b"\xff\x03\x04Nimi"),                       # raidan nimi ohitetaan
+            (0, b"\xb1\x07\x50"), (0, b"\x0a\x20"),          # CC7, juokseva tila: CC10
+            (0, b"\xb1\x01\x40"),                          # modulaatio ohitetaan
+            (0, b"\xe1\x00\x50"),
+            (0, b"\x91\x40\x64"), (10, b"\x40\x00"),         # juokseva tila: nuotti pois
+        ]], fmt=0))
+        kinds = [(e[1], e[3]) for e in song["events"]]
+        self.assertEqual(kinds, [("MEV_CC", 7), ("MEV_CC", 10), ("MEV_BEND", 0), ("MEV_ON", 64), ("MEV_OFF", 64)])
+
+    def test_off_before_on_at_same_time(self):
+        song = self.convert(midi([
+            [(0, b"\x90\x3c\x64"), (100, b"\x90\x3c\x64")],
+            [(100, b"\x80\x3c\x00")],
+        ]))
+        at100 = [e[1] for e in song["events"] if e[0] > 0]
+        self.assertEqual(at100, ["MEV_OFF", "MEV_ON"])
+
+    def test_default_instruments_from_program(self):
+        song = self.convert(midi([[(0, b"\xc0\x21"), (0, b"\xc2\x30"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
+        self.assertEqual(song["insts"][0]["wave"], "triangle")      # 33 = basso
+        self.assertEqual(song["insts"][2]["wave"], "saw")           # 48 = jouset
+        self.assertEqual(song["insts"][9]["wave"], "drums")         # kanava 10
+        self.assertEqual(song["insts"][1]["wave"], "pulse25")       # ei soitinvaihtoa: piano
+        self.assertEqual(song["insts"][1]["pwm"], 0)                # piano: tasainen pulssi
+        lead = self.convert(midi([[(0, b"\xc0\x50"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
+        self.assertEqual(lead["insts"][0]["wave"], "square")        # 80 = lead …
+        self.assertGreater(lead["insts"][0]["pwm"], 0)              # … pulssinleveys vaihtelee
+
+    def test_cfg(self):
+        cfg = ("[DEFAULT]\nrelease = 0.5\n[song]\nvolume = 0.7\n"
+               "[1]\nwave = pulse12\ntranspose = -12\npan = -0.5  # vasemmalle\npwm = 0.2\npwm_rate = 1.5\n")
+        song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        i = song["insts"][0]
+        self.assertEqual((i["wave"], i["transpose"], i["pan"], i["release"]), ("pulse12", -12, -0.5, 0.5))
+        self.assertEqual((i["pwm"], i["pwm_rate"]), (0.2, 1.5))
+        self.assertEqual(song["insts"][3]["release"], 0.5)          # DEFAULT kaikille …
+        self.assertEqual(song["insts"][9]["wave"], "drums")         # … paitsi rummuille
+        self.assertNotEqual(song["insts"][9]["release"], 0.5)
+        self.assertEqual(song["volume"], 0.7)
+
+    def test_cfg_errors(self):
+        data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
+        for cfg, msg in [("[17]\nvolume = 1\n", r"tuntematon osio \[17\]"),
+                         ("[soitin]\nvolume = 1\n", r"tuntematon osio \[soitin\]"),
+                         ("[1]\nvari = 1\n", r"\[1\] tuntematon asetus vari"),
+                         ("[song]\nwave = saw\n", r"\[song\] tuntematon asetus wave"),
+                         ("[1]\nwave = kazoo\n", r"tuntematon wave = kazoo"),
+                         ("[2]\nsustain = 2\n", r"sustain = 2 ei ole välillä"),
+                         ("[2]\ntranspose = 1.5\n", r"virheellinen transpose = 1.5"),
+                         ("[2]\npwm = 0.6\n", r"pwm = 0.6 ei ole välillä")]:
+            with self.subTest(cfg=cfg):
+                with self.assertRaisesRegex(mid2c.MidiError, msg):
+                    self.convert(data, cfg)
+
+    def test_midi_errors(self):
+        for data, msg in [(b"RIFF....", "ei MIDI-tiedosto"),
+                          (midi([[(0, b"\x90\x3c\x64")]], fmt=2), "muoto 2"),
+                          (midi([[(0, b"\xb0\x07\x40")]]), "ei ole yhtään nuottia"),
+                          (midi([[(0, b"\x3c\x64")]]), "data ilman tilatavua")]:
+            with self.subTest(msg=msg):
+                with self.assertRaisesRegex(mid2c.MidiError, msg):
+                    self.convert(data)
+
+    def test_write_c(self):
+        song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
+        out = tempfile.NamedTemporaryFile("w", suffix=".c", delete=False).name
+        self.paths.append(out)
+        mid2c.write_c([song], out)
+        with open(out, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("const int MUSIC_COUNT = 1;", text)
+        # tapahtumat pakattuina: puretaan generoidusta taulukosta
+        import re
+        body = re.search(r"MUSIC_PACKED\[\d+\] = \{(.*?)\};", text, re.S).group(1)
+        packed = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", body))
+        raw = lz.decompress(packed)
+        self.assertEqual(raw, mid2c.pack_events([song]))
+        self.assertEqual(raw[:5], bytes((0, 1, 0, 60, 100)))      # 0 ms, MEV_ON, kanava 0, nuotti, voim.
+        self.assertIn("const uint32_t MUSIC_RAW_HASH = 0x%08xu;" % lz.fnv1a(raw), text)
+        mid2c.write_c([], out)
+        with open(out, encoding="utf-8") as f:
+            self.assertIn("const int MUSIC_COUNT = 0;", f.read())
+
+
+
+class LzTest(unittest.TestCase):
+    def roundtrip(self, data):
+        z = lz.compress(data)
+        self.assertEqual(lz.decompress(z, len(data)), data)
+        self.assertEqual(lz.compress(data), z)                  # deterministinen
+        return z
+
+    def test_edges(self):
+        for n in (0, 1, 3, 4, 5, 14, 15, 16, 269, 270, 271, 525, 1000):
+            self.roundtrip(bytes((i * 37) & 255 for i in range(n)))      # literaalien pituusrajat
+            self.roundtrip(b"q" * n)                                     # osuman pituusrajat
+        self.assertEqual(lz.compress(b""), b"\x00")
+
+    def test_random_and_repeats(self):
+        rnd = random.Random(5)
+        for size in (10, 1000, 20000):
+            self.roundtrip(bytes(rnd.randrange(256) for _ in range(size)))
+            self.roundtrip(bytes(rnd.randrange(3) for _ in range(size)))
+        # osuma yli 64 kt:n päähän ei kelpaa: pitää toimia silti
+        z = self.roundtrip(b"abcdefgh" + bytes(rnd.randrange(256) for _ in range(70000)) + b"abcdefgh")
+        self.assertGreater(len(z), 70000)
+
+    def test_compresses(self):
+        data = (b"\x00\x00\xff\xff\x00" * 4000) + bytes(range(200)) * 10
+        self.assertLess(len(self.roundtrip(data)), len(data) // 20)
+
+    def test_known_stream(self):
+        # literaali + päällekkäinen osuma (toisto) + loppu: sama kuin C-testissä
+        self.assertEqual(lz.decompress(bytes((0x15, ord("x"), 1, 0, 0))), b"x" * 10)
+        self.assertEqual(lz.compress(b"x" * 10), bytes((0x15, ord("x"), 1, 0, 0)))
+
+    def test_broken(self):
+        for bad in (bytes((0x10, 1, 0, 0)), bytes((0x10, 1, 2, 0)), bytes((0x30, 1)), bytes((0x10, 1, 1))):
+            with self.assertRaises((ValueError, IndexError)):
+                lz.decompress(bad)
+        with self.assertRaises(ValueError):
+            lz.decompress(lz.compress(b"abc"), 4)
+
+    def test_fnv1a_and_c_bytes(self):
+        self.assertEqual(lz.fnv1a(b""), 0x811C9DC5)
+        self.assertEqual(lz.fnv1a(b"a"), 0xE40C292C)
+        self.assertEqual(lz.fnv1a(b"foobar"), 0xBF9CF968)
+        self.assertEqual(lz.c_bytes("X", b"\x01\xab"), "const uint8_t X[2] = {\n    0x01,0xab,\n};\n")
+        self.assertIn("X[1]", lz.c_bytes("X", b""))
+
+
+
+class PackTest(unittest.TestCase):
+    """Pakattu muoto: purkaja (src/music.c) lukee täsmälleen tämän."""
+
+    def test_music_events(self):
+        self.assertEqual(mid2c.varint(0), b"\x00")
+        self.assertEqual(mid2c.varint(127), b"\x7f")
+        self.assertEqual(mid2c.varint(128), b"\x80\x01")
+        self.assertEqual(mid2c.varint(300), b"\xac\x02")
+        songs = [{"events": [(0, "MEV_CC", 1, 7, 80), (250, "MEV_ON", 3, 38, 60), (400, "MEV_OFF", 3, 38, 0)]},
+                 {"events": [(5, "MEV_BEND", 0, 0, 64)]}]                # toinen kappale alkaa nollasta
+        self.assertEqual(mid2c.pack_events(songs), bytes(
+            (0, 2, 1, 7, 80, 0xFA, 0x01, 1, 3, 38, 60, 0x96, 0x01, 0, 3, 38, 0, 5, 3, 0, 0, 64)))
+        with self.assertRaises(ValueError):
+            mid2c.pack_events([{"events": [(10, "MEV_ON", 0, 1, 1), (5, "MEV_OFF", 0, 1, 0)]}])
+
+    def test_header_option(self):
+        song = {"name": "x", "events": [(0, "MEV_ON", 0, 60, 100)], "length": 1, "volume": 1.0,
+                "insts": [mid2c.default_instrument(0, c) for c in range(16)]}
+        out = tempfile.NamedTemporaryFile(suffix=".c", delete=False).name
+        mid2c.write_c([song], out)
+        with open(out, encoding="utf-8") as f:
+            self.assertIn('#include "music.h"', f.read())
+        mid2c.write_c([song], out, "audio/music.h")
+        with open(out, encoding="utf-8") as f:
+            self.assertIn('#include "audio/music.h"', f.read())
+        os.remove(out)
+
+
+if __name__ == "__main__":
+    unittest.main()
