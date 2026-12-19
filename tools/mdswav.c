@@ -1,5 +1,6 @@
 /* mdswav – soittaa kappaleen WAV-tiedostoksi:  build/mdswav KAPPALE ulos.wav [taso]
- * (taso oletus 0,1; kappaleet: songs/*.mid, käännetty mukaan build/gen/music_data.c:nä) */
+ * (taso oletus 0,1; kappaleet: songs/KAPPALE.mid, käännetty mukaan build/gen/music_data.c:nä).
+ * Mielivaltainen MIDI suoraan: tools/render.py KAPPALE.mid [-o ulos.wav|ulos.mp3] */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

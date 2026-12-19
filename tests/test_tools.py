@@ -4,6 +4,9 @@ Ajetaan projektin juuresta. Vain Pythonin vakiokirjasto.
 """
 import os
 import random
+import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -375,3 +378,91 @@ class PackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenderTest(unittest.TestCase):
+    """tools/render.py: MIDI suoraan WAV/MP3-tiedostoksi (vaatii C-kääntäjän)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="mdsrendertest")
+        self.mid = os.path.join(self.dir, "oma kappale, op. 1.mid")    # välilyönnit ja pilkut käyvät
+        with open(self.mid, "wb") as f:
+            f.write(midi([[(0, b"\xc0\x50"), (0, b"\x90\x45\x64"), (480, b"\x80\x45\x00")]]))
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def render(self, *args):
+        return subprocess.run([sys.executable, os.path.join(ROOT, "tools", "render.py"), self.mid, *args],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def wav_peak(self, path):
+        with open(path, "rb") as f:
+            data = f.read()
+        self.assertEqual((data[:4], data[8:12]), (b"RIFF", b"WAVE"))
+        n = struct.unpack("<I", data[40:44])[0]
+        samples = struct.unpack("<%dh" % (n // 2), data[44:44 + n])
+        return n / 4 / 44100, max(abs(x) for x in samples) / 32767
+
+    def test_wav(self):
+        p = self.render()
+        self.assertEqual(p.returncode, 0, p.stdout)
+        sec, peak = self.wav_peak(self.mid[:-4] + ".wav")
+        self.assertTrue(.5 <= sec < 1.0, sec)                        # 0,5 s nuotti + release
+        self.assertGreater(peak, .01)
+        self.assertIn("oma kappale, op. 1:", p.stdout)
+
+    def test_cfg_beside_and_explicit(self):
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("[song]\nvolume = 0\n")
+        out = os.path.join(self.dir, "hiljaa.wav")
+        p = self.render("-o", out)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.wav_peak(out)[1], 0)                    # vieressä oleva cfg luettiin
+        cfg = os.path.join(self.dir, "kova.cfg")
+        with open(cfg, "w") as f:
+            f.write("[song]\nvolume = 2\n")
+        p = self.render("-o", out, "--cfg", cfg)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertGreater(self.wav_peak(out)[1], .01)               # --cfg ohittaa
+
+    def test_errors(self):
+        for args, msg in [(("-o", "x.ogg"), "pääte on .wav tai .mp3"),
+                          (("--cfg", "/ei/ole.cfg"), "asetustiedostoa")]:
+            with self.subTest(args=args):
+                p = self.render(*args)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn(msg, p.stdout)
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("[1]\nwave = kazoo\n")
+        p = self.render()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("tuntematon wave = kazoo", p.stdout)
+
+    def test_reverb_options(self):
+        dry = os.path.join(self.dir, "kuiva.wav")
+        wet = os.path.join(self.dir, "kaiku.wav")
+        self.assertEqual(self.render("-o", dry).returncode, 0)
+        p = self.render("-o", wet, "--reverb", "0.4", "--room", "0.8", "--damping", "0.3")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("[song] reverb = 0.4, room = 0.8, damping = 0.3", p.stdout)
+        self.assertGreater(self.wav_peak(wet)[0], self.wav_peak(dry)[0] + .2)   # kaikuhäntä
+        # vieressä olevan cfg:n muut asetukset säilyvät, [song] yhdistyy ([DEFAULT] ja kommentit käyvät)
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("# hiljaa\n[DEFAULT]\nrelease = 0.1\n[song]\nvolume = 0  ; ei ääntä\nreverb = 0.9\n")
+        p = self.render("-o", wet, "--reverb", "0.2")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.wav_peak(wet)[1], 0)
+        for bad in ("1.5", "-0.1", "paljon"):
+            with self.subTest(reverb=bad):
+                p = self.render("--reverb", bad)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("--reverb", p.stdout)
+
+    @unittest.skipUnless(shutil.which("lame") or shutil.which("ffmpeg"), "ei lamea eikä ffmpegiä")
+    def test_mp3(self):
+        p = self.render("--mp3")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        with open(self.mid[:-4] + ".mp3", "rb") as f:
+            head = f.read(3)
+        self.assertTrue(head == b"ID3" or head[0] == 0xFF, head)

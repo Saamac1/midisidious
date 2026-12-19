@@ -41,6 +41,15 @@ musiikkimoottoriksi.
     make kuuntele        # songs/merimies.mid WAV-tiedostoksi ja soitto (macOS: afplay)
     make kuuntele KAPPALE=nimi
 
+Mikä tahansa MIDI suoraan WAV- tai MP3-tiedostoksi (asetukset luetaan
+MIDIn vierestä, `KAPPALE.mid.himmeli.cfg`):
+
+    tools/render.py kappale.mid                  # -> kappale.wav
+    tools/render.py kappale.mid --mp3            # -> kappale.mp3 (lame tai ffmpeg)
+    tools/render.py kappale.mid -o ulos.mp3 --cfg oma.cfg --level 0.08
+    tools/render.py kappale.mid --reverb 0.3 --room 0.8 --mp3   # kaiku; muut asetukset säilyvät
+    make renderoi MIDI=kappale.mid ULOS=ulos.mp3
+
 Tarvitaan C99-kääntäjä ja Python 3 (vain vakiokirjasto).
 
 ## Käyttö omassa ohjelmassa
