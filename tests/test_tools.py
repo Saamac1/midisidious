@@ -149,12 +149,56 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(song["volume"], 1.0)
         self.assertEqual(song["insts"][1]["drive"], .35)            # 33 = basso: saturaatio oletuksena
         self.assertEqual(song["insts"][2]["drive"], 0)
-        self.assertTrue(mid2c.c_inst(i).endswith("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f}"))
+        self.assertTrue(mid2c.c_inst(i).endswith("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f, MUS_KIT_STANDARD}"))
         out = write_tmp("", ".c")
         self.paths.append(out)
         mid2c.write_c([song], out)
         with open(out, encoding="utf-8") as f:
-            self.assertIn("}, 6.00f},", f.read())                   # MusicSong.bass
+            self.assertIn("}, 6.00f, 0, 0},", f.read())             # MusicSong.bass, ei soitinvaihtoja
+
+    def test_program_changes(self):
+        # kanava 1: harppu (46) -> urut (19) -> harppu; kanava 2: pizzicato (45) ja jouset (48)
+        data = midi([[(0, b"\xc0\x2e"), (0, b"\xc1\x2d"), (0, b"\x90\x3c\x64"), (0, b"\x91\x40\x64"),
+                      (10, b"\x80\x3c\x00"), (0, b"\xc0\x13"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00"),
+                      (0, b"\xc0\x2e"), (0, b"\xc0\x2e"), (0, b"\x81\x40\x00"), (0, b"\xc1\x30"),
+                      (0, b"\x91\x40\x64"), (10, b"\x81\x40\x00")]])
+        cfg = "[program 20]\nvolume = 0.3\n[1 program 20]\npan = -0.5\n[2]\npan = 0.5\n"
+        song = self.convert(data, cfg)
+        insts, prog = song["insts"], song["prog"]
+        self.assertEqual(insts[0]["wave"], "triangle")               # harppu: näppäys
+        self.assertEqual(insts[0]["sustain"], 0)
+        self.assertEqual(insts[1]["sustain"], 0)                     # pizzicato
+        self.assertEqual(insts[1]["pan"], .5)
+        progs = [(e[2], e[3]) for e in song["events"] if e[1] == "MEV_PROGRAM"]
+        self.assertEqual(len(progs), 3)                              # sama soitin uudestaan ei ole vaihto
+        organ, harp, strings = (prog[i] for _, i in progs)
+        self.assertEqual((organ["wave"], organ["volume"], organ["pan"]), ("square", .3, -.5))
+        self.assertEqual(harp, insts[0])
+        self.assertEqual((strings["wave"], strings["sustain"], strings["pan"]), ("saw", .7, .5))
+        self.assertEqual(len(prog), 3)
+        on_after = [i for i, e in enumerate(song["events"]) if e[0] == 10 and e[1] == "MEV_ON"][0]
+        prog_at = [i for i, e in enumerate(song["events"]) if e[0] == 10 and e[1] == "MEV_PROGRAM"][0]
+        self.assertLess(prog_at, on_after)                            # vaihto ennen samanaikaista nuottia
+        out = write_tmp("", ".c")
+        self.paths.append(out)
+        mid2c.write_c([song], out)
+        with open(out, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("static const MusicInstrument SONG_PROG_0[3] = {", text)
+        self.assertIn(", SONG_PROG_0, 3},", text)
+
+    def test_drum_kits(self):
+        orch = self.convert(midi([[(0, b"\xc9\x30"), (0, b"\x99\x2b\x64"), (10, b"\x89\x2b\x00")]]))
+        self.assertEqual(orch["insts"][9]["kit"], "orchestra")
+        self.assertTrue(mid2c.c_inst(orch["insts"][9]).endswith("MUS_KIT_ORCHESTRA}"))
+        std = self.convert(midi([[(0, b"\x99\x24\x64"), (10, b"\x89\x24\x00")]]), "[10]\nkit = orchestra\n")
+        self.assertEqual(std["insts"][9]["kit"], "orchestra")
+        self.assertEqual(std["insts"][9]["wave"], "drums")
+        sw = self.convert(midi([[(0, b"\xc9\x00"), (0, b"\x99\x24\x64"), (10, b"\xc9\x30"),
+                                 (0, b"\x99\x2b\x64"), (10, b"\x89\x2b\x00")]]),
+                          "[program 49]\nwave = saw\n")                # ei koske rumpukanavaa
+        self.assertEqual(sw["insts"][9]["kit"], "standard")
+        self.assertEqual([(p["wave"], p["kit"]) for p in sw["prog"]], [("drums", "orchestra")])
 
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
@@ -173,7 +217,11 @@ class Mid2cTest(unittest.TestCase):
                          ("[2]\nsync = 0.5\n", r"sync = 0.5: 0 \(ei\) tai 1–16"),
                          ("[2]\narp = 100\n", r"arp = 100 ei ole välillä"),
                          ("[song]\nbass = 20\n", r"bass = 20 ei ole välillä"),
-                         ("[2]\nbass = 3\n", r"\[2\] tuntematon asetus bass")]:
+                         ("[2]\nbass = 3\n", r"\[2\] tuntematon asetus bass"),
+                         ("[program 0]\nvolume = 1\n", r"tuntematon osio \[program 0\]"),
+                         ("[program 129]\nvolume = 1\n", r"tuntematon osio \[program 129\]"),
+                         ("[17 program 3]\nvolume = 1\n", r"tuntematon osio \[17 program 3\]"),
+                         ("[10]\nkit = jazz\n", r"tuntematon kit = jazz")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)

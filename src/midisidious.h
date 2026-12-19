@@ -6,7 +6,8 @@
  * kolmio, saha, sini, kohina ja kohinasta ja pudottavista sävelistä lasketut
  * rummut. Suodatin omalla verhokäyrällään, detune, sub-oskillaattori,
  * saturaatio, SID-temput (rengasmodulaatio, hard sync, arpeggio, glide),
- * bassokorostus, eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
+ * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
+ * (patarummut), eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
  * Ei riippuvuuksia (vain libm), ei muistinvarausta soiton aikana.
  *
  * Käyttö:  Mds m; mds_init(&m, 44100, 1); mds_play(&m, music_find("kappale"));
@@ -21,14 +22,16 @@
 #define MDS_VOICES 40              /* samanaikaiset äänet (vanhin varastetaan) */
 #define MDS_ARP_NOTES 8            /* arpeggion nuotit kanavaa kohti */
 
-enum { MEV_OFF, MEV_ON, MEV_CC, MEV_BEND };          /* MusicEvent.type */
+enum { MEV_OFF, MEV_ON, MEV_CC, MEV_BEND, MEV_PROGRAM };   /* MusicEvent.type */
 enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS };   /* soittimen aalto */
 enum { MUS_FILTER_NONE, MUS_FILTER_LOW, MUS_FILTER_HIGH, MUS_FILTER_BAND };  /* soittimen suodatin */
+enum { MUS_KIT_STANDARD, MUS_KIT_ORCHESTRA };                                /* rumpusetti (MUS_DRUMS) */
 
 typedef struct {
     uint32_t ms;               /* aika kappaleen alusta */
     uint8_t  type, ch, a, b;   /* ON/OFF: a = nuotti, b = voimakkuus; CC: a = ohjain, b = arvo;
-                                  BEND: a,b = 14-bittinen arvo (lsb, msb) */
+                                  BEND: a,b = 14-bittinen arvo (lsb, msb);
+                                  PROGRAM: a = indeksi MusicSong.prog-taulukkoon */
 } MusicEvent;
 
 typedef struct {
@@ -54,6 +57,7 @@ typedef struct {
     float   sync_decay;        /* … tässä ajassa (s, -60 dB) */
     float   arp;               /* Hz: kanavan soivat nuotit vuorotellen yhdellä äänellä (0 = ei) */
     float   glide;             /* s: liuku kanavan edellisestä nuotista (0 = ei) */
+    uint8_t kit;               /* MUS_KIT_*: rumpusetti, vain MUS_DRUMS */
 } MusicInstrument;
 
 typedef struct {
@@ -62,8 +66,10 @@ typedef struct {
     int               count;
     uint32_t          length_ms;
     float             volume;
-    MusicInstrument   inst[16];   /* MIDI-kanavittain */
+    MusicInstrument   inst[16];   /* MIDI-kanavittain kappaleen alussa */
     float             bass;       /* dB: alataajuuksien korostus (low shelf, 100 Hz), 0 = ei */
+    const MusicInstrument *prog;  /* soitinvaihtojen (MEV_PROGRAM) soittimet */
+    int               nprog;
 } MusicSong;
 
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } MdsBiquad;
@@ -87,6 +93,8 @@ typedef struct {
     float    gl_oct, glide;                  /* glide: lähtö oktaaveina kohteesta, kesto (s) */
     int8_t   transpose;
     uint8_t  arp, arp_note;                  /* arpeggioääni ja sen soiva nuotti */
+    float    arp_rate;                       /* Hz */
+    uint8_t  comp;                           /* rummun osa (note = rummun nuotti): uudelleenlyönti */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;
@@ -104,6 +112,8 @@ typedef struct {
     float    last_f[16];                     /* kanavan edellisen nuotin taajuus (glide) */
     uint8_t  arp_n[16], arp_note[16][MDS_ARP_NOTES], arp_down[16][MDS_ARP_NOTES];   /* arpeggio */
     MdsBiquad shelf[2];                      /* kappaleen bassokorostus, L ja R */
+    const MusicInstrument *inst[16];         /* kanavan nykyinen soitin (soitinvaihdot) */
+    uint8_t  dnote, dcomp;                   /* lyötävä rumpu ja sen seuraava osa */
 } Mds;
 
 void mds_init(Mds *m, int rate, uint32_t seed);

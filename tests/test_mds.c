@@ -542,6 +542,107 @@ static void test_low_end_and_sid(void)
     CHECK(ok && win_rms(abuf, 0, 17640) > 1e-3);
 }
 
+/* ---- soitinvaihdot ja orkesterisetti --------------------------------------------- */
+static void test_programs_and_kits(void)
+{
+    /* vaihto kesken: soiva nuotti jatkaa vanhalla soittimella, uusi nuotti uudella */
+    static MusicInstrument PROG[2];
+    PROG[0] = plain(MUS_SAW);
+    PROG[1] = plain(MUS_SINE);
+    static const MusicEvent EV[] = {
+        { 0, MEV_ON, 0, 69, 127 }, { 100, MEV_PROGRAM, 0, 0, 0 }, { 100, MEV_PROGRAM, 0, 9, 0 },  /* 9: ohi */
+        { 190, MEV_OFF, 0, 69, 0 }, { 300, MEV_ON, 0, 69, 127 }, { 500, MEV_OFF, 0, 69, 0 },
+        { 2000, MEV_CC, 0, 7, 127 } };
+    MusicSong song = test_song();
+    song.ev = EV; song.count = 7;
+    song.inst[0] = plain(MUS_SINE);
+    song.prog = PROG; song.nprog = 2;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 60);
+    double b_old = brightness(abuf, 441 * 2, 441 * 9), b_kept = brightness(abuf, 441 * 12, 441 * 18);
+    double b_new = brightness(abuf, 441 * 32, 441 * 48);
+    CHECK(b_kept < b_old * 1.2);                     /* sama sini vaihdon jälkeenkin */
+    CHECK(b_new > b_old * 5);                        /* uusi nuotti sahana */
+    mds_play(&mds, &song);                           /* alusta: alkuperäiset soittimet */
+    render(&mds, abuf, 441 * 9);
+    CHECK(brightness(abuf, 441 * 2, 441 * 9) < b_old * 1.2);
+
+    /* arpeggio-soitin vaihtuu tavalliseksi kesken soinnun: nuotit vapautuvat silti */
+    PROG[0] = plain(MUS_SINE);
+    song.inst[0] = plain(MUS_SINE);
+    song.inst[0].arp = 20;
+    static const MusicEvent ARP[] = {
+        { 0, MEV_ON, 0, 57, 127 }, { 0, MEV_ON, 0, 64, 127 }, { 100, MEV_PROGRAM, 0, 0, 0 },
+        { 150, MEV_ON, 0, 76, 127 }, { 200, MEV_OFF, 0, 57, 0 }, { 200, MEV_OFF, 0, 64, 0 },
+        { 200, MEV_OFF, 0, 76, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+    song.ev = ARP; song.count = 8;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 18);                    /* 180 ms: arpeggio + uusi tavallinen nuotti */
+    CHECK_INT(mds_voices(&mds), 2);
+    render(&mds, abuf, 441 * 12);                    /* 300 ms: kaikki vapautuneet */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    /* orkesterisetti: patarumpu soi sävelkorkeudellaan (43 = G2 = 98 Hz, 48 = C3 = 131 Hz) */
+    song = test_song();
+    song.inst[9].kit = MUS_KIT_ORCHESTRA;
+    static const MusicEvent T43[] = { { 0, MEV_ON, 9, 43, 110 } }, T48[] = { { 0, MEV_ON, 9, 48, 110 } };
+    song.ev = T43; song.count = 1;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    double z = zc_window(abuf, 26460, 39690, 44100);  /* 600–900 ms: osasävelet vaimenneet */
+    CHECK(z > 93 && z < 103);
+    song.ev = T48;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    z = zc_window(abuf, 26460, 39690, 44100);
+    CHECK(z > 124 && z < 137);
+    song.inst[9].kit = MUS_KIT_STANDARD;             /* vakiosetissä sama nuotti on tomi */
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    CHECK(win_rms(abuf, 26460, 39690) < 1e-4);       /* tomi on jo hiljaa */
+
+    /* pärinä: uudelleenlyönti käyttää samat äänet */
+    static MusicEvent ROLL[50];
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < 50; i++) ROLL[i] = (MusicEvent){ (uint32_t)(i * 20), MEV_ON, 9, k ? 57 : 41, 80 };
+        song.ev = ROLL; song.count = 50;
+        song.inst[9].kit = MUS_KIT_ORCHESTRA;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &song);
+        int mx = 0;
+        for (int b = 0; b < 100; b++) {
+            render(&mds, abuf, 441);
+            if (mds_voices(&mds) > mx) mx = mds_voices(&mds);
+        }
+        CHECK(mx <= (k ? 2 : 4));
+        Stats st = render_stats(&mds, .1f);
+        CHECK(st.finite && st.rms > 1e-4);           /* pärinä soi yhä pärinän jälkeen */
+    }
+
+    /* orkesterisetin konserttisymbaali soi pidempään kuin vakiosetin; hi-hat on orkesterisetissä
+     * nuotti 27 (42 on patarumpu F#) ja soi vakiosetin äänellä */
+    static const MusicEvent CY[2][2] = { { { 0, MEV_ON, 9, 57, 100 }, { 0, MEV_ON, 9, 42, 100 } },
+                                         { { 0, MEV_ON, 9, 57, 100 }, { 0, MEV_ON, 9, 27, 100 } } };
+    double cy[2];
+    for (int k = 0; k < 2; k++) {
+        song.ev = CY[k]; song.count = 2;
+        song.inst[9].kit = k ? MUS_KIT_ORCHESTRA : MUS_KIT_STANDARD;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &song);
+        render(&mds, abuf, 441 * 2);
+        CHECK_INT(mds_voices(&mds), k ? 3 : 2);
+        render(&mds, abuf, 44100);
+        render(&mds, abuf, 22050);                   /* 1,0–1,5 s */
+        cy[k] = win_rms(abuf, 0, 22050);
+    }
+    CHECK(cy[0] < 1e-5 && cy[1] > 1e-4);
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -618,6 +719,7 @@ int main(void)
     test_pitch_and_timbre();
     test_tone();
     test_low_end_and_sid();
+    test_programs_and_kits();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

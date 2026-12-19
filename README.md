@@ -16,9 +16,14 @@ musiikkimoottoriksi.
   (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
 - **Rummut** lasketaan kohinasta ja pudottavista sävelistä: bassorumpu,
   virveli, hi-hatit, symbaalit, ride, tomit ja taputus (GM-kanava 10).
+  GS-orkesterisetti (rumpukanavan soitin 49): patarummut 41–53 oikeilla
+  sävelkorkeuksilla, konserttibassorumpu, -virveli ja -symbaalit,
+  kastanjetit. Saman rummun uusi lyönti herättää soivan äänen uudelleen,
+  joten pärinät eivät kuluta ääniä.
 - **MIDI:** nuotit, voimakkuus (CC 7, 11), panorointi (CC 10), pitopedaali
   (CC 64), kaikki pois (CC 120, 121, 123), taivutus (±2 puolisävelaskelta),
-  tempomuutokset. ADSR-verhokäyrät ja vibrato soittimittain. Attack nousee
+  tempomuutokset, soitinvaihdot kesken kappaleen (soivat nuotit jatkavat
+  vanhalla soittimella). ADSR-verhokäyrät ja vibrato soittimittain. Attack nousee
   lineaarisesti, decay ja release laskevat eksponentiaalisesti -60 dB:iin
   annetussa ajassa.
 - **Kappaleet** muunnetaan käännösvaiheessa C-dataksi (`tools/mid2c.py`),
@@ -59,13 +64,24 @@ Soitin ei ole säieturvallinen: lukitse kutsut, jos soitat äänisäikeessä.
 
 ## Soittimet: KAPPALE.mid.himmeli.cfg
 
-Soittimet ovat kanavittain. Oletus tulee kanavan ensimmäisestä
-soitinvaihdosta General MIDI -ryhmän mukaan (basso = kolmio, urut = kantti,
-jouset = saha …), kanava 10 on rummut. Useimmilla GM-ryhmillä on oletuksena
-alipäästösuodatin ja osalla detune (esim. jouset, urut, vasket, pad). MIDI-tiedoston viereen voi kirjoittaa
-INI-tiedoston, joka korvaa oletukset. Osio on MIDI-kanava 1–16, `[DEFAULT]`
-koskee kaikkia kanavia paitsi rumpukanavaa 10, `[song]` koko kappaletta
-(`volume` ja `bass`):
+Jokaisella kanavan ja soittimen yhdistelmällä on oma soitin, joten
+soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI -ryhmästä
+(basso = kolmio, urut = kantti, jouset = saha …); pizzicato, harppu ja
+patarummut ovat näppäiltyjä tai lyötyjä, vaikka GM laskee ne jousiin.
+Useimmilla GM-ryhmillä on oletuksena alipäästösuodatin ja osalla detune
+(esim. jouset, urut, vasket, pad). Kanava 10 on rummut; sen soitin valitsee
+setin (49 = orkesterisetti, muut = vakiosetti).
+
+MIDI-tiedoston viereen voi kirjoittaa INI-tiedoston, joka korvaa oletukset.
+Osiot pienimmästä tärkeimpään (myöhempi voittaa):
+
+| Osio | Koskee |
+| --- | --- |
+| `[DEFAULT]` | kaikkia kanavia paitsi rumpukanavaa 10 |
+| `[program P]` | GM-soitinta P (1–128, esim. 49 = String Ensemble 1) kaikilla kanavilla paitsi 10 |
+| `[N]` | kanavaa N (1–16), kaikkia sen soittimia |
+| `[N program P]` | kanavaa N soittimella P |
+| `[song]` | koko kappaletta (`volume` ja `bass`) |
 
 ```ini
 [song]
@@ -101,6 +117,14 @@ glide = 0.05
 [5]
 wave = pulse12
 arp = 25
+[program 20]
+# kirkkourut kaikilla kanavilla
+detune = 10
+[11 program 47]
+# kanavan 11 harppu
+wave = pulse25
+[10]
+kit = orchestra
 ```
 
 | Avain | Arvo |
@@ -127,6 +151,7 @@ arp = 25
 | `sync_env`, `sync_decay` | syncin suhde nuotin alussa oktaaveina (-4…4), laskee `sync`iin ajassa `sync_decay` (s): klassinen sync-pyyhkäisy |
 | `arp` | Hz (0–60): kanavan soivat nuotit (enintään 8) nousevassa järjestyksessä yhdellä äänellä; pitopedaali pitää nuotit mukana |
 | `glide` | s (0–5): uusi nuotti liukuu kanavan edellisestä nuotista |
+| `kit` | rumpukanavalla `standard` tai `orchestra` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
 | `bass` (`[song]`) | dB (-12…12): koko kappaleen alataajuuksien korostus, low shelf 100 Hz |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.

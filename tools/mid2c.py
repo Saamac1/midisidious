@@ -50,6 +50,18 @@ KAPPALE.mid.himmeli.cfg (INI):
     glide = 0.08           # s: liuku kanavan edellisestä nuotista
 
 [song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz).
+Soitinvaihdot kesken kappaleen säilyvät: jokaisella kanavan ja soittimen
+yhdistelmällä on oma soitin. Osiot pienimmästä tärkeimpään:
+
+    [DEFAULT]              # kaikki kanavat paitsi rummut
+    [program 49]           # GM-soitin 1–128 (tässä String Ensemble 1), kaikilla kanavilla
+    [3]                    # kanava 3, kaikki sen soittimet
+    [3 program 49]         # kanava 3 soittimella 49
+
+Rumpukanavalla 10 soitin valitsee setin: 49 (GS Orchestra) = orkesterisetti
+(patarummut 41–53), muut = vakiosetti; kit = standard / orchestra vaihtaa.
+[DEFAULT] ja [program P] eivät koske rumpukanavaa.
+
 [DEFAULT] koskee kaikkia kanavia paitsi rumpukanavaa 10. Tuntematon osio tai avain on virhe.
 Vain Pythonin vakiokirjasto.
 """
@@ -80,9 +92,23 @@ SID_KEYS = ("sub", "drive", "ring", "sync", "sync_env", "sync_decay", "arp", "gl
 SID_DEFAULT = dict(zip(SID_KEYS, (0, 0, 0, 0, 0, .3, 0, 0)))
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
-CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter"}
+CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit"}
+KITS = ["standard", "orchestra"]                           # MUS_KIT_* järjestyksessä
+KIT_C = ["MUS_KIT_STANDARD", "MUS_KIT_ORCHESTRA"]
+ORCHESTRA_KIT = 48                                         # GS: rumpukanavan soitin 48 (1-pohjaisesti 49)
+MAX_PROG = 256
 SONG_KEYS = {"volume", "bass"}
 KEEP_CC = {7, 10, 11, 64, 120, 121, 123}
+
+# soitinkohtaiset poikkeukset GM-ryhmän oletuksiin (soitin 0–127): jousiryhmässä on näppäiltyjä ja lyötyjä
+PROGRAM_TONE = {
+    45: {"attack": .002, "decay": .3, "sustain": 0, "release": .1, "vibrato": 0, "detune": 0,   # pizzicato
+         "filter_env": 1.5, "filter_decay": .15},
+    46: {"wave": "triangle", "attack": .002, "decay": 1.2, "sustain": 0, "release": .3,        # harppu
+         "vibrato": 0, "detune": 0, "filter": "none"},
+    47: {"wave": "triangle", "attack": .002, "decay": .8, "sustain": 0, "release": .3,         # patarummut
+         "vibrato": 0, "detune": 0, "filter": "none"},
+}
 
 # General MIDI -ryhmä (soitin // 8) -> chiptune-ääni
 GM_FAMILY = [
@@ -136,14 +162,16 @@ def default_instrument(program, ch):
     if ch == DRUM_CH:
         return {"wave": "drums", "attack": 0, "decay": 0, "sustain": 0, "release": 0,
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
-                "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT}
+                "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
+                "kit": "orchestra" if program == ORCHESTRA_KIT else "standard"}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
             "pan": 0.0, "transpose": 0, "vibrato": vib, "vibrato_rate": 5.5,
             "pwm": .15 if lead else 0, "pwm_rate": .8 if lead else 0,
             **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8])),
-            **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0}   # basso: saturaatio
+            **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
+            "kit": "standard", **PROGRAM_TONE.get(program or 0, {})}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -259,6 +287,10 @@ def parse_value(path, sec, key, raw):
         if raw not in WAVES:
             raise MidiError("%s: [%s] tuntematon wave = %s (on: %s)" % (path, sec, raw, ", ".join(WAVES)))
         return raw
+    if key == "kit":
+        if raw not in KITS:
+            raise MidiError("%s: [%s] tuntematon kit = %s (on: %s)" % (path, sec, raw, ", ".join(KITS)))
+        return raw
     if key == "filter":
         if raw not in FILTERS:
             raise MidiError("%s: [%s] tuntematon filter = %s (on: %s)" % (path, sec, raw, ", ".join(FILTERS)))
@@ -275,11 +307,29 @@ def parse_value(path, sec, key, raw):
     return v
 
 
-def read_settings(path, insts):
-    """Muokkaa soittimia (16 kanavaa) asetustiedoston mukaan, palauttaa kappaleen asetukset."""
+SECTION_RE = re.compile(r"(?:(\d+) +)?program +(\d+)|(\d+)")
+
+
+def section_key(sec):
+    """'3' -> (3, None), 'program 49' -> (None, 49), '3 program 49' -> (3, 49); muuten None."""
+    m = SECTION_RE.fullmatch(sec)
+    if not m:
+        return None
+    ch = m.group(1) or m.group(3)
+    prog = m.group(2)
+    ch = int(ch) if ch is not None else None
+    prog = int(prog) if prog is not None else None
+    if (ch is not None and not 1 <= ch <= 16) or (prog is not None and not 1 <= prog <= 128):
+        return None
+    return ch, prog
+
+
+def read_settings(path):
+    """Lukee asetustiedoston: (kappaleen asetukset, {osio: {avain: arvo}})."""
     song = {"volume": 1.0, "bass": 0.0}
+    sections = {}
     if not os.path.exists(path):
-        return song
+        return song, sections
     # [DEFAULT] luetaan tavallisena osiona, jotta tiedetään, mitä kukin osio itse asettaa
     cp = configparser.ConfigParser(inline_comment_prefixes=("#", ";"), interpolation=None,
                                    default_section="\x00")
@@ -291,22 +341,32 @@ def read_settings(path, insts):
     for sec in cp.sections():
         if sec == "song":
             allowed = SONG_KEYS
-        elif sec == "DEFAULT" or (re.fullmatch(r"\d+", sec) and 1 <= int(sec) <= 16):
+        elif sec == "DEFAULT":
+            allowed = CHANNEL_KEYS
+        elif section_key(sec):
             allowed = CHANNEL_KEYS
         else:
-            raise MidiError("%s: tuntematon osio [%s] (kanavat 1–16, DEFAULT tai song)" % (path, sec))
+            raise MidiError("%s: tuntematon osio [%s] (kanavat 1–16, program 1–128, "
+                            "KANAVA program P, DEFAULT tai song)" % (path, sec))
         for key in cp[sec]:
             if key not in allowed:
                 raise MidiError("%s: [%s] tuntematon asetus %s" % (path, sec, key))
-    if cp.has_section("song"):
-        for key, raw in cp["song"].items():
-            song[key] = parse_value(path, "song", key, raw)
-    for ch in range(16):
-        for sec in (("DEFAULT",) if ch != DRUM_CH else ()) + (str(ch + 1),):
-            if cp.has_section(sec):
-                for key, raw in cp[sec].items():
-                    insts[ch][key] = parse_value(path, sec, key, raw)
-    return song
+        values = {key: parse_value(path, sec, key, raw) for key, raw in cp[sec].items()}
+        if sec == "song":
+            song.update(values)
+        else:
+            sections[sec if sec == "DEFAULT" else section_key(sec)] = values
+    return song, sections
+
+
+def make_instrument(ch, program, sections):
+    """Kanavan ch (0–15) soitin soittimella program (0–127 tai None): GM-oletus ja asetukset."""
+    inst = default_instrument(program, ch)
+    p = (program or 0) + 1
+    order = ([] if ch == DRUM_CH else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
+    for sec in order:
+        inst.update(sections.get(sec, {}))
+    return inst
 
 
 def convert(path):
@@ -316,10 +376,11 @@ def convert(path):
     for _, ev in timed:
         if ev[0] == 0xC0 and ev[1] not in programs:
             programs[ev[1]] = ev[2]
-    insts = [default_instrument(programs.get(ch), ch) for ch in range(16)]
-    settings = read_settings(cfg_path(path), insts)
+    settings, sections = read_settings(cfg_path(path))
+    insts = [make_instrument(ch, programs.get(ch), sections) for ch in range(16)]
+    prog, prog_index, current = [], {}, dict(programs)     # soitinvaihtojen soittimet, samat kerran
     out = []
-    order = {0x80: 0, 0xB0: 1, 0xE0: 2, 0x90: 3}           # samalla hetkellä: pois ennen päälle
+    order = {0x80: 0, 0xB0: 1, 0xE0: 2, 0xC0: 3, 0x90: 4}  # samalla hetkellä: pois ennen päälle
     for ms, (kind, ch, a, b) in timed:
         if kind == 0x80:
             out.append((round(ms), order[kind], "MEV_OFF", ch, a, b))
@@ -329,6 +390,15 @@ def convert(path):
             out.append((round(ms), order[kind], "MEV_CC", ch, a, b))
         elif kind == 0xE0:
             out.append((round(ms), order[kind], "MEV_BEND", ch, a, b))
+        elif kind == 0xC0 and current.get(ch) != a:
+            current[ch] = a
+            c = c_inst(make_instrument(ch, a, sections))
+            if c not in prog_index:
+                if len(prog) >= MAX_PROG:
+                    raise MidiError("%s: yli %d eri soitinta soitinvaihdoissa" % (path, MAX_PROG))
+                prog_index[c] = len(prog)
+                prog.append(make_instrument(ch, a, sections))
+            out.append((round(ms), order[kind], "MEV_PROGRAM", ch, prog_index[c], 0))
     out.sort(key=lambda e: (e[0], e[1]))
     if not any(e[2] == "MEV_ON" for e in out):
         raise MidiError(path + ": kappaleessa ei ole yhtään nuottia")
@@ -336,7 +406,8 @@ def convert(path):
     name = os.path.basename(path)
     name = name[:-4] if name.lower().endswith(".mid") else os.path.splitext(name)[0]
     return {"name": name, "events": [(e[0], e[2], e[3], e[4], e[5]) for e in out],
-            "length": length, "volume": settings["volume"], "bass": settings["bass"], "insts": insts}
+            "length": length, "volume": settings["volume"], "bass": settings["bass"], "insts": insts,
+            "prog": prog}
 
 
 def c_ident(name):
@@ -347,15 +418,15 @@ def c_inst(i):
     wave, pw = WAVES[i["wave"]]
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
-            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff}") % (
+            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
         i["filter_env"], i["filter_decay"], i["filter_vel"], i["detune"],
-        *(i[k] for k in SID_KEYS))
+        *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])])
 
 
-MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3}   # midisidious.h
+MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3, "MEV_PROGRAM": 4}   # midisidious.h
 
 
 def varint(n):
@@ -397,14 +468,22 @@ def write_c(songs, out, header="music.h"):
         o.write("const int MUSIC_EVENT_COUNT = %d;\n" % nev)
         o.write("const uint32_t MUSIC_RAW_HASH = 0x%08xu;\n" % lz.fnv1a(raw))
         o.write("MusicEvent MUSIC_EVENTS[%d];\n\n" % max(1, nev))
+        for n, s in enumerate(songs):
+            if s.get("prog"):
+                o.write("static const MusicInstrument SONG_PROG_%d[%d] = {   /* %s: soitinvaihdot */\n"
+                        % (n, len(s["prog"]), s["name"]))
+                for i in s["prog"]:
+                    o.write("    %s,\n" % c_inst(i))
+                o.write("};\n")
         o.write("MusicSong MUSIC_LIST[%d] = {\n" % max(1, len(songs)))
         if not songs:
             o.write("    {0, 0, 0, 0, 0, {{0}}}\n")
-        for s in songs:
+        for n, s in enumerate(songs):
             o.write('    {"%s", 0, %d, %d, %.3ff, {\n' % (s["name"], len(s["events"]), s["length"], s["volume"]))
             for i in s["insts"]:
                 o.write("        %s,\n" % c_inst(i))
-            o.write("    }, %.2ff},\n" % s.get("bass", 0.0))
+            o.write("    }, %.2ff, %s, %d},\n" % (s.get("bass", 0.0), "SONG_PROG_%d" % n if s.get("prog") else "0",
+                                                len(s.get("prog", []))))
         o.write("};\nconst int MUSIC_COUNT = %d;\n" % len(songs))
 
 
