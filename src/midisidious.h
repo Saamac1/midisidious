@@ -7,7 +7,7 @@
  * rummut. Suodatin omalla verhokäyrällään, detune, sub-oskillaattori,
  * saturaatio, SID-temput (rengasmodulaatio, hard sync, arpeggio, glide),
  * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
- * (patarummut), eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
+ * (patarummut), master-kaiku, eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
  * Ei riippuvuuksia (vain libm), ei muistinvarausta soiton aikana.
  *
  * Käyttö:  Mds m; mds_init(&m, 44100, 1); mds_play(&m, music_find("kappale"));
@@ -21,6 +21,11 @@
 
 #define MDS_VOICES 40              /* samanaikaiset äänet (vanhin varastetaan) */
 #define MDS_ARP_NOTES 8            /* arpeggion nuotit kanavaa kohti */
+#ifndef MDS_REVERB
+#define MDS_REVERB 1               /* master-kaiku (noin 110 kt Mds-rakenteessa); 0 = ei kaikua */
+#endif
+#define MDS_REVERB_MAX_RATE 48000  /* kaikupuskurit mitoitettu tähän; suuremmalla taajuudella tila pienenee */
+#define MDS_RV_SIZE 27800          /* Freeverb: 2 × (8 kampaa + 4 all-passia) 48 kHz:llä */
 
 enum { MEV_OFF, MEV_ON, MEV_CC, MEV_BEND, MEV_PROGRAM };   /* MusicEvent.type */
 enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS };   /* soittimen aalto */
@@ -60,6 +65,7 @@ typedef struct {
     uint8_t kit;               /* MUS_KIT_*: rumpusetti, vain MUS_DRUMS */
     float   tremolo, tremolo_rate;   /* voimakkuuden vaihtelu 0..1 ja nopeus (Hz) */
     float   ring_mix;          /* 0..1: rengasmodulaation osuus (1 = vain moduloitu, SID) */
+    float   reverb;            /* 0..1: lähetys master-kaikuun (kerrotaan CC 91 / 127:llä) */
 } MusicInstrument;
 
 typedef struct {
@@ -72,9 +78,23 @@ typedef struct {
     float             bass;       /* dB: alataajuuksien korostus (low shelf, 100 Hz), 0 = ei */
     const MusicInstrument *prog;  /* soitinvaihtojen (MEV_PROGRAM) soittimet */
     int               nprog;
+    float             reverb;     /* 0..1: master-kaiun määrä (0 = pois) */
+    float             room, damping;   /* 0..1: tilan koko, diskantin vaimeneminen */
 } MusicSong;
 
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } MdsBiquad;
+
+typedef struct {                             /* master-kaiku (Freeverb) */
+#if MDS_REVERB
+    float    buf[MDS_RV_SIZE];
+#endif
+    uint32_t off[24], len[24], pos[24];      /* 0–7 kammat L, 8–15 kammat R, 16–19 / 20–23 all-passit */
+    float    filt[16];                       /* kampojen vaimennussuodattimet */
+    float    fb, damp, wet;
+    MdsBiquad hp;                            /* kaikuun ei bassoa (alle 200 Hz) */
+    uint32_t silent;                         /* näytteitä hiljaisena: kappale loppuu, kun kaiku on vaiennut */
+    uint8_t  on;
+} MdsReverb;
 
 typedef struct {
     uint8_t  active, wave, filtered, perc;   /* perc: rumpu (lyhyt isku), muuten ADSR */
@@ -117,6 +137,8 @@ typedef struct {
     MdsBiquad shelf[2];                      /* kappaleen bassokorostus, L ja R */
     const MusicInstrument *inst[16];         /* kanavan nykyinen soitin (soitinvaihdot) */
     uint8_t  dnote, dcomp;                   /* lyötävä rumpu ja sen seuraava osa */
+    float    rvcc[16];                       /* CC 91 / 127: kanavan kaikulähetyksen kerroin */
+    MdsReverb rv;
 } Mds;
 
 void mds_init(Mds *m, int rate, uint32_t seed);

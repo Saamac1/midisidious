@@ -153,12 +153,12 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(song["insts"][1]["drive"], .3)             # 33 = sormibasso: saturaatio oletuksena
         self.assertEqual(song["insts"][2]["drive"], 0)
         self.assertIn("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f, MUS_KIT_STANDARD, "
-                      "0.000f, 5.00f, 1.000f}", mid2c.c_inst(i))
+                      "0.000f, 5.00f, 1.000f, 0.500f}", mid2c.c_inst(i))
         out = write_tmp("", ".c")
         self.paths.append(out)
         mid2c.write_c([song], out)
         with open(out, encoding="utf-8") as f:
-            self.assertIn("}, 6.00f, 0, 0},", f.read())             # MusicSong.bass, ei soitinvaihtoja
+            self.assertIn("}, 6.00f, 0, 0, 0.000f, 0.700f, 0.500f},", f.read())   # bass, ei vaihtoja, ei kaikua
 
     def test_program_changes(self):
         # kanava 1: harppu (46) -> urut (19) -> harppu; kanava 2: pizzicato (45) ja jouset (48)
@@ -189,7 +189,7 @@ class Mid2cTest(unittest.TestCase):
         with open(out, encoding="utf-8") as f:
             text = f.read()
         self.assertIn("static const MusicInstrument SONG_PROG_0[3] = {", text)
-        self.assertIn(", SONG_PROG_0, 3},", text)
+        self.assertIn(", SONG_PROG_0, 3, 0.000f, 0.700f, 0.500f},", text)
 
     def test_drum_kits(self):
         orch = self.convert(midi([[(0, b"\xc9\x30"), (0, b"\x99\x2b\x64"), (10, b"\x89\x2b\x00")]]))
@@ -222,6 +222,20 @@ class Mid2cTest(unittest.TestCase):
         self.assertGreater(mid2c.default_instrument(81, 0)["sync"], 0)   # saha-lead: sync
         self.assertEqual(mid2c.default_instrument(0, 0)["ring_mix"], 1)  # oletus: SID-rengas
 
+    def test_reverb(self):
+        data = midi([[(0, b"\xc0\x21"), (0, b"\xc1\x58"), (0, b"\xb0\x5b\x28"), (0, b"\x90\x3c\x64"),
+                      (0, b"\x99\x24\x64"), (10, b"\x80\x3c\x00")]])
+        song = self.convert(data, "[song]\nreverb = 0.3\nroom = 0.9\n[3]\nreverb = 0.8\n")
+        self.assertEqual((song["reverb"], song["room"], song["damping"]), (.3, .9, .5))
+        insts = song["insts"]
+        self.assertEqual(insts[0]["reverb"], .2)                     # basso kuivempi
+        self.assertEqual(insts[1]["reverb"], .75)                    # pad märempi
+        self.assertEqual(insts[2]["reverb"], .8)                     # cfg
+        self.assertEqual(insts[9]["reverb"], .25)                    # rummut
+        self.assertIn((0, "MEV_CC", 0, 91, 40), song["events"])      # CC 91 säilyy
+        dry = self.convert(data)
+        self.assertEqual(dry["reverb"], 0)                           # oletus: ei kaikua
+
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
         for cfg, msg in [("[17]\nvolume = 1\n", r"tuntematon osio \[17\]"),
@@ -245,7 +259,10 @@ class Mid2cTest(unittest.TestCase):
                          ("[17 program 3]\nvolume = 1\n", r"tuntematon osio \[17 program 3\]"),
                          ("[10]\nkit = jazz\n", r"tuntematon kit = jazz"),
                          ("[2]\ntremolo = 2\n", r"tremolo = 2 ei ole välillä"),
-                         ("[2]\nring_mix = -1\n", r"ring_mix = -1 ei ole välillä")]:
+                         ("[2]\nring_mix = -1\n", r"ring_mix = -1 ei ole välillä"),
+                         ("[song]\nreverb = 2\n", r"reverb = 2 ei ole välillä"),
+                         ("[song]\nroom = -0.1\n", r"room = -0.1 ei ole välillä"),
+                         ("[2]\nroom = 0.5\n", r"\[2\] tuntematon asetus room")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)

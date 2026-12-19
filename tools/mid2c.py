@@ -8,7 +8,7 @@ midisidious-soittimen dataksi (C).
 --header: polku, jolla generoitu tiedosto ottaa mukaan music.h:n (oletus music.h).
 
 MIDIstä otetaan nuotit, ohjaimet (7 voimakkuus, 10 panorointi, 11 ilmaisu,
-64 pitopedaali, 120/123 kaikki pois) ja taivutus. Tempomuutokset
+64 pitopedaali, 91 kaikulähetys, 120/123 kaikki pois) ja taivutus. Tempomuutokset
 lasketaan valmiiksi: tapahtumien aika on millisekunteina. SysEx ja muut
 meta-tapahtumat ohitetaan. Kappaleen nimi on tiedostonimi ilman päätettä.
 
@@ -51,8 +51,10 @@ KAPPALE.mid.himmeli.cfg (INI):
     ring_mix = 0.4         # 0–1: rengasmodulaation osuus (1 = SID: perussävel katoaa)
     tremolo = 0.3          # 0–1: voimakkuuden vaihtelu …
     tremolo_rate = 6       # … Hz
+    reverb = 0.5           # 0–1: lähetys master-kaikuun ([song] reverb)
 
-[song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz).
+[song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz);
+reverb = 0.25 kytkee master-kaiun (room = tilan koko, damping = diskantin vaimeneminen, 0–1).
 Soitinvaihdot kesken kappaleen säilyvät: jokaisella kanavan ja soittimen
 yhdistelmällä on oma soitin. Osiot pienimmästä tärkeimpään:
 
@@ -90,11 +92,14 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "filter_key": (0, 1), "filter_env": (-8, 8), "filter_decay": (0, 10), "filter_vel": (0, 4),
               "detune": (0, 100), "sub": (0, 1), "drive": (0, 1), "ring": (0, 16), "sync": (0, 16),
               "sync_env": (-4, 4), "sync_decay": (0, 10), "arp": (0, 60), "glide": (0, 5),
-              "tremolo": (0, 1), "tremolo_rate": (0, 30), "ring_mix": (0, 1)}
-SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12)}
+              "tremolo": (0, 1), "tremolo_rate": (0, 30), "ring_mix": (0, 1), "reverb": (0, 1)}
+SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1)}
+SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5}
 SID_KEYS = ("sub", "drive", "ring", "sync", "sync_env", "sync_decay", "arp", "glide")
 SID_DEFAULT = dict(zip(SID_KEYS, (0, 0, 0, 0, 0, .3, 0, 0)))
-EXTRA_KEYS = ("tremolo", "tremolo_rate", "ring_mix")
+EXTRA_KEYS = ("tremolo", "tremolo_rate", "ring_mix", "reverb")
+# kaikulähetys GM-ryhmittäin: bassot kuivempia (ei puuroa), yhtyeet, kuorot ja padit märempiä
+FAMILY_REVERB = {4: .2, 6: .65, 11: .75}
 EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
@@ -103,8 +108,8 @@ KITS = ["standard", "orchestra"]                           # MUS_KIT_* järjesty
 KIT_C = ["MUS_KIT_STANDARD", "MUS_KIT_ORCHESTRA"]
 ORCHESTRA_KIT = 48                                         # GS: rumpukanavan soitin 48 (1-pohjaisesti 49)
 MAX_PROG = 256
-SONG_KEYS = {"volume", "bass"}
-KEEP_CC = {7, 10, 11, 64, 120, 121, 123}
+SONG_KEYS = set(SONG_FLOAT_KEYS)
+KEEP_CC = {7, 10, 11, 64, 91, 120, 121, 123}
 
 # GM-soittimet (0–127) SID-tyyliin: poikkeukset ryhmän oletuksiin (GM_FAMILY, GM_TONE). Kellot ja
 # metallit rengasmodulaatiolla (ring_mix säilyttää perussävelen), bassot subilla, saturaatiolla ja
@@ -325,7 +330,8 @@ def default_instrument(program, ch):
         return {"wave": "drums", "attack": 0, "decay": 0, "sustain": 0, "release": 0,
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
-                "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT}
+                "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT,
+                "reverb": .25}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
@@ -333,7 +339,8 @@ def default_instrument(program, ch):
             "pwm": .15 if lead else 0, "pwm_rate": .8 if lead else 0,
             **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8])),
             **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
-            "kit": "standard", **EXTRA_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
+            "kit": "standard", **EXTRA_DEFAULT, "reverb": FAMILY_REVERB.get((program or 0) // 8, .5),
+            **GM_PROGRAM.get(program or 0, {})}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -488,7 +495,7 @@ def section_key(sec):
 
 def read_settings(path):
     """Lukee asetustiedoston: (kappaleen asetukset, {osio: {avain: arvo}})."""
-    song = {"volume": 1.0, "bass": 0.0}
+    song = dict(SONG_DEFAULT)
     sections = {}
     if not os.path.exists(path):
         return song, sections
@@ -569,7 +576,7 @@ def convert(path):
     name = name[:-4] if name.lower().endswith(".mid") else os.path.splitext(name)[0]
     return {"name": name, "events": [(e[0], e[2], e[3], e[4], e[5]) for e in out],
             "length": length, "volume": settings["volume"], "bass": settings["bass"], "insts": insts,
-            "prog": prog}
+            "prog": prog, **{k: settings[k] for k in ("reverb", "room", "damping")}}
 
 
 def c_ident(name):
@@ -580,7 +587,7 @@ def c_inst(i):
     wave, pw = WAVES[i["wave"]]
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
-            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff}") % (
+            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
@@ -644,8 +651,9 @@ def write_c(songs, out, header="music.h"):
             o.write('    {"%s", 0, %d, %d, %.3ff, {\n' % (s["name"], len(s["events"]), s["length"], s["volume"]))
             for i in s["insts"]:
                 o.write("        %s,\n" % c_inst(i))
-            o.write("    }, %.2ff, %s, %d},\n" % (s.get("bass", 0.0), "SONG_PROG_%d" % n if s.get("prog") else "0",
-                                                len(s.get("prog", []))))
+            o.write("    }, %.2ff, %s, %d, %.3ff, %.3ff, %.3ff},\n" % (
+                s.get("bass", 0.0), "SONG_PROG_%d" % n if s.get("prog") else "0", len(s.get("prog", [])),
+                s.get("reverb", 0.0), s.get("room", SONG_DEFAULT["room"]), s.get("damping", SONG_DEFAULT["damping"])))
         o.write("};\nconst int MUSIC_COUNT = %d;\n" % len(songs))
 
 

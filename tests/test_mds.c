@@ -668,6 +668,76 @@ static void test_programs_and_kits(void)
     CHECK(cy[0] < 1e-5 && cy[1] > 1e-4);
 }
 
+/* ---- master-kaiku ------------------------------------------------------------------ */
+static void test_reverb(void)
+{
+    static const MusicEvent HIT[] = { { 0, MEV_ON, 0, 69, 127 }, { 100, MEV_OFF, 0, 69, 0 } };
+    MusicSong song = test_song();
+    song.ev = HIT; song.count = 2;
+    song.inst[0] = plain(MUS_SAW);
+    song.inst[0].reverb = .5f;
+    song.room = .7f; song.damping = .5f;
+
+    /* ilman kaikua kappale loppuu heti releasen jälkeen */
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 20);                    /* 200 ms */
+    CHECK(!mds_playing(&mds));
+
+    /* kaiulla hiljaisuuden sijaan häntä, joka vaimenee; kappale loppuu vasta hännän jälkeen */
+    song.reverb = .4f;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 20);
+    CHECK(mds_playing(&mds));
+    CHECK_INT(mds_voices(&mds), 0);
+    render(&mds, abuf, 44100);                       /* 0,2–1,2 s */
+    double t1 = win_rms(abuf, 0, 4410), t2 = win_rms(abuf, 30870, 35280);
+    CHECK(t1 > 1e-3);
+    CHECK(t2 < t1 * .5 && t2 > 0);
+    double corr = 0, el = 0, er = 0;                 /* stereo: L ja R eroavat */
+    for (int i = 0; i < 44100; i++) {
+        corr += (double)abuf[2 * i] * abuf[2 * i + 1];
+        el += (double)abuf[2 * i] * abuf[2 * i]; er += (double)abuf[2 * i + 1] * abuf[2 * i + 1];
+    }
+    CHECK(corr / sqrt(el * er) < .9);
+    Stats st = render_stats(&mds, 20.0f);
+    CHECK(st.finite);
+    CHECK(!mds_playing(&mds));                       /* häntä vaimeni, kappale loppui */
+
+    /* lähetys 0 tai CC 91 = 0: kuiva */
+    static const MusicEvent CC0[] = { { 0, MEV_CC, 0, 91, 0 }, { 0, MEV_ON, 0, 69, 127 },
+                                      { 100, MEV_OFF, 0, 69, 0 } };
+    for (int k = 0; k < 2; k++) {
+        MusicSong s2 = song;
+        if (k) { s2.ev = CC0; s2.count = 3; }
+        else s2.inst[0].reverb = 0;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &s2);
+        render(&mds, abuf, 441 * 20);
+        render(&mds, abuf, 4410);
+        CHECK(win_rms(abuf, 0, 4410) < 1e-6);
+    }
+
+    /* kaiku ei muuta kuivaa ääntä: alku (ennen ensimmäistä heijastusta) on sama */
+    MusicSong s3 = song;
+    s3.reverb = 0;
+    mds_init(&mds, 44100, 1);  mds_play(&mds, &song);
+    mds_init(&mds2, 44100, 1); mds_play(&mds2, &s3);
+    render(&mds, abuf, 441);
+    render(&mds2, abuf + 882, 441);
+    CHECK(memcmp(abuf, abuf + 882, 882 * sizeof(float)) == 0);
+
+    /* muut näytetaajuudet: 22,05 ja 96 kHz (puskurit mitoitettu 48 kHz:lle) */
+    int rates[] = { 22050, 96000 };
+    for (int k = 0; k < 2; k++) {
+        mds_init(&mds, rates[k], 1);
+        mds_play(&mds, &song);
+        st = render_stats(&mds, .5f);
+        CHECK(st.finite && st.rms > 1e-4);
+    }
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -745,6 +815,7 @@ int main(void)
     test_tone();
     test_low_end_and_sid();
     test_programs_and_kits();
+    test_reverb();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

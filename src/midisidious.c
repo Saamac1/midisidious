@@ -491,6 +491,7 @@ static void control(Mds *m, int ch, int cc, int val)
     case 7:  m->vol[ch] = (float)val / 127.0f; break;
     case 11: m->expr[ch] = (float)val / 127.0f; break;
     case 10: m->pan[ch] = ((float)val - 64.0f) / 64.0f; break;
+    case 91: m->rvcc[ch] = (float)val / 127.0f; break;
     case 64:
         if (val >= 64) m->pedal[ch] = 1;
         else pedal_up(m, ch);
@@ -516,6 +517,83 @@ static void control(Mds *m, int ch, int cc, int val)
         break;
     default: break;
     }
+}
+
+/* ---- master-kaiku (Freeverb: Jezar, public domain) ----------------------------- */
+#if MDS_REVERB
+static const int RV_COMB[8] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 };
+static const int RV_AP[4] = { 556, 441, 341, 225 };
+#endif
+#define RV_SPREAD 23                       /* oikean kanavan viiveet pidempiä: stereo */
+#define RV_IN .015f                        /* tulon vahvistus (kammat summautuvat) */
+#define RV_WET 3.0f
+
+static void reverb_init(Mds *m, const MusicSong *song)
+{
+    MdsReverb *r = &m->rv;
+    r->on = 0;
+#if MDS_REVERB
+    if (song->reverb <= 0.0f) return;
+    int rate = m->rate < MDS_REVERB_MAX_RATE ? m->rate : MDS_REVERB_MAX_RATE;
+    uint32_t o = 0;
+    for (int i = 0; i < 24; i++) {
+        int base = i < 16 ? RV_COMB[i & 7] : RV_AP[(i - 16) & 3];
+        int spread = (i >= 8 && i < 16) || i >= 20 ? RV_SPREAD : 0;
+        r->len[i] = (uint32_t)((float)(base + spread) * (float)rate / 44100.0f);
+        r->off[i] = o;
+        r->pos[i] = 0;
+        o += r->len[i];
+    }
+    if (o > MDS_RV_SIZE) return;            /* ei voi tapahtua MDS_REVERB_MAX_RATE:lla */
+    memset(r->buf, 0, sizeof r->buf);
+    memset(r->filt, 0, sizeof r->filt);
+    r->fb = song->room * .28f + .7f;
+    r->damp = song->damping * .4f;
+    r->wet = song->reverb * RV_WET;
+    biquad_set(&r->hp, F_HIGH, 200.0f, .707f, m->rate);
+    r->hp.z1 = r->hp.z2 = 0.0f;
+    r->silent = 0;
+    r->on = 1;
+#else
+    (void)song;
+#endif
+}
+
+#if MDS_REVERB
+static float rv_comb(MdsReverb *r, int k, float x)
+{
+    float *b = &r->buf[r->off[k] + r->pos[k]], y = *b;
+    r->filt[k] = undenorm(y * (1.0f - r->damp) + r->filt[k] * r->damp);
+    *b = x + r->filt[k] * r->fb;
+    if (++r->pos[k] >= r->len[k]) r->pos[k] = 0;
+    return y;
+}
+
+static float rv_allpass(MdsReverb *r, int k, float x)
+{
+    float *b = &r->buf[r->off[k] + r->pos[k]], y = *b;
+    *b = undenorm(x + y * .5f);
+    if (++r->pos[k] >= r->len[k]) r->pos[k] = 0;
+    return y - x;
+}
+#endif
+
+/* lähetys (stereo) -> kaiku, lisätään *l:ään ja *r:ään */
+static void reverb_run(MdsReverb *r, float sl, float sr, float *l, float *rr)
+{
+#if MDS_REVERB
+    float x = biquad_run(&r->hp, sl + sr) * RV_IN, ol = 0.0f, orr = 0.0f;
+    for (int k = 0; k < 8; k++) ol += rv_comb(r, k, x);
+    for (int k = 8; k < 16; k++) orr += rv_comb(r, k, x);
+    for (int k = 16; k < 20; k++) ol = rv_allpass(r, k, ol);
+    for (int k = 20; k < 24; k++) orr = rv_allpass(r, k, orr);
+    ol *= r->wet; orr *= r->wet;
+    if (fabsf(ol) + fabsf(orr) < 1e-6f && fabsf(x) < 1e-9f) r->silent++;
+    else r->silent = 0;
+    *l += ol; *rr += orr;
+#else
+    (void)r; (void)sl; (void)sr; (void)l; (void)rr;
+#endif
 }
 
 /* ---- soitin ------------------------------------------------------------------ */
@@ -545,7 +623,9 @@ void mds_play(Mds *m, const MusicSong *song)
         m->last_f[c] = 0.0f;
         m->arp_n[c] = 0;
         m->inst[c] = &song->inst[c];
+        m->rvcc[c] = 1.0f;
     }
+    reverb_init(m, song);
     memset(m->shelf, 0, sizeof m->shelf);
     if (song->bass != 0.0f) {
         lowshelf_set(&m->shelf[0], 100.0f, song->bass, m->rate);
@@ -596,7 +676,8 @@ static void tick(Mds *m)
         m->gain -= m->fade_step;
         if (m->gain <= 0.0f) { mds_stop(m, 0); return; }
     }
-    if (m->ev >= song->count && mds_voices(m) == 0) m->song = 0;
+    if (m->ev >= song->count && mds_voices(m) == 0 && (!m->rv.on || m->rv.silent > (uint32_t)m->rate / 10))
+        m->song = 0;                            /* tapahtumat ohi, äänet ja kaiku hiljaa */
 }
 
 void mds_sample(Mds *m, float *l, float *r)
@@ -604,7 +685,7 @@ void mds_sample(Mds *m, float *l, float *r)
     if (!m->song) return;
     tick(m);
     if (!m->song) return;
-    float ml = 0, mr = 0;
+    float ml = 0, mr = 0, sl = 0, sr = 0;       /* kuiva miksaus ja kaikulähetys */
     for (int k = 0; k < MDS_VOICES; k++) {
         MdsVoice *v = &m->v[k];
         if (!v->active) continue;
@@ -627,8 +708,14 @@ void mds_sample(Mds *m, float *l, float *r)
         float x = voice_sample(m, v) * m->vol[v->ch] * m->expr[v->ch];
         ml += x * v->gl;
         mr += x * v->gr;
+        if (m->rv.on) {
+            float send = x * m->inst[v->ch]->reverb * m->rvcc[v->ch];
+            sl += send * v->gl;
+            sr += send * v->gr;
+        }
         if (++v->n >= v->len) v->active = 0;
     }
+    if (m->rv.on) reverb_run(&m->rv, sl, sr, &ml, &mr);
     if (m->song->bass != 0.0f) {
         ml = biquad_run(&m->shelf[0], ml);
         mr = biquad_run(&m->shelf[1], mr);

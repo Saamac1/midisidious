@@ -14,6 +14,11 @@ musiikkimoottoriksi.
   jossa on pitkä matala runko ja erillinen isku.
 - **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
   (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
+- **Master-kaiku** (Freeverb): kanavakohtainen lähetys (`reverb`, CC 91),
+  ei bassoa kaikuun (alle 200 Hz leikataan), stereo. Oletuksena pois;
+  `[song] reverb = 0.3` kytkee. Puskurit ovat kiinteitä (noin 110 kt
+  `Mds`-rakenteessa, mitoitettu 48 kHz:lle); `-DMDS_REVERB=0` jättää kaiun
+  pois kokonaan.
 - **Rummut** lasketaan kohinasta ja pudottavista sävelistä: bassorumpu,
   virveli, hi-hatit, symbaalit, ride, tomit ja taputus (GM-kanava 10).
   GS-orkesterisetti (rumpukanavan soitin 49): patarummut 41–53 oikeilla
@@ -21,7 +26,7 @@ musiikkimoottoriksi.
   kastanjetit. Saman rummun uusi lyönti herättää soivan äänen uudelleen,
   joten pärinät eivät kuluta ääniä.
 - **MIDI:** nuotit, voimakkuus (CC 7, 11), panorointi (CC 10), pitopedaali
-  (CC 64), kaikki pois (CC 120, 121, 123), taivutus (±2 puolisävelaskelta),
+  (CC 64), kaikulähetys (CC 91), kaikki pois (CC 120, 121, 123), taivutus (±2 puolisävelaskelta),
   tempomuutokset, soitinvaihdot kesken kappaleen (soivat nuotit jatkavat
   vanhalla soittimella). ADSR-verhokäyrät ja vibrato soittimittain. Attack nousee
   lineaarisesti, decay ja release laskevat eksponentiaalisesti -60 dB:iin
@@ -94,12 +99,13 @@ Osiot pienimmästä tärkeimpään (myöhempi voittaa):
 | `[program P]` | GM-soitinta P (1–128, esim. 49 = String Ensemble 1) kaikilla kanavilla paitsi 10 |
 | `[N]` | kanavaa N (1–16), kaikkia sen soittimia |
 | `[N program P]` | kanavaa N soittimella P |
-| `[song]` | koko kappaletta (`volume` ja `bass`) |
+| `[song]` | koko kappaletta (`volume`, `bass`, `reverb`, `room`, `damping`) |
 
 ```ini
 [song]
 volume = 0.8
 bass = 4
+reverb = 0.3
 [DEFAULT]
 release = 0.15
 [1]
@@ -167,6 +173,9 @@ kit = orchestra
 | `ring_mix` | 0–1: rengasmodulaation osuus; 1 = SID (perussävel katoaa), pienempi säilyttää perussävelen (kellot) |
 | `tremolo`, `tremolo_rate` | voimakkuuden vaihtelu 0–1 ja nopeus (Hz) |
 | `kit` | rumpukanavalla `standard` tai `orchestra` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
+| `reverb` | 0–1: kanavan lähetys master-kaikuun; kerrotaan CC 91 / 127:llä (oletus 127). Oletus 0,5, bassot 0,2, yhtyeet 0,65, padit 0,75, rummut 0,25 |
+| `reverb` (`[song]`) | 0–1: master-kaiun määrä (0 = pois). 0,3 ≈ -11 dB kuivan alapuolella: luonnollinen sali |
+| `room`, `damping` (`[song]`) | 0–1: tilan koko (oletus 0,7) ja diskantin vaimeneminen hännässä (oletus 0,5) |
 | `bass` (`[song]`) | dB (-12…12): koko kappaleen alataajuuksien korostus, low shelf 100 Hz |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.
