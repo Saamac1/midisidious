@@ -48,6 +48,9 @@ KAPPALE.mid.himmeli.cfg (INI):
     sync_decay = 0.3       # … tässä ajassa (s)
     arp = 20               # Hz: kanavan soinnut arpeggiona yhdellä äänellä (0 = ei)
     glide = 0.08           # s: liuku kanavan edellisestä nuotista
+    ring_mix = 0.4         # 0–1: rengasmodulaation osuus (1 = SID: perussävel katoaa)
+    tremolo = 0.3          # 0–1: voimakkuuden vaihtelu …
+    tremolo_rate = 6       # … Hz
 
 [song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz).
 Soitinvaihdot kesken kappaleen säilyvät: jokaisella kanavan ja soittimen
@@ -86,10 +89,13 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "pwm": (0, .45), "pwm_rate": (0, 20), "cutoff": (20, 20000), "resonance": (.5, 10),
               "filter_key": (0, 1), "filter_env": (-8, 8), "filter_decay": (0, 10), "filter_vel": (0, 4),
               "detune": (0, 100), "sub": (0, 1), "drive": (0, 1), "ring": (0, 16), "sync": (0, 16),
-              "sync_env": (-4, 4), "sync_decay": (0, 10), "arp": (0, 60), "glide": (0, 5)}
+              "sync_env": (-4, 4), "sync_decay": (0, 10), "arp": (0, 60), "glide": (0, 5),
+              "tremolo": (0, 1), "tremolo_rate": (0, 30), "ring_mix": (0, 1)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12)}
 SID_KEYS = ("sub", "drive", "ring", "sync", "sync_env", "sync_decay", "arp", "glide")
 SID_DEFAULT = dict(zip(SID_KEYS, (0, 0, 0, 0, 0, .3, 0, 0)))
+EXTRA_KEYS = ("tremolo", "tremolo_rate", "ring_mix")
+EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
 CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit"}
@@ -100,14 +106,170 @@ MAX_PROG = 256
 SONG_KEYS = {"volume", "bass"}
 KEEP_CC = {7, 10, 11, 64, 120, 121, 123}
 
-# soitinkohtaiset poikkeukset GM-ryhmän oletuksiin (soitin 0–127): jousiryhmässä on näppäiltyjä ja lyötyjä
-PROGRAM_TONE = {
-    45: {"attack": .002, "decay": .3, "sustain": 0, "release": .1, "vibrato": 0, "detune": 0,   # pizzicato
-         "filter_env": 1.5, "filter_decay": .15},
-    46: {"wave": "triangle", "attack": .002, "decay": 1.2, "sustain": 0, "release": .3,        # harppu
-         "vibrato": 0, "detune": 0, "filter": "none"},
-    47: {"wave": "triangle", "attack": .002, "decay": .8, "sustain": 0, "release": .3,         # patarummut
-         "vibrato": 0, "detune": 0, "filter": "none"},
+# GM-soittimet (0–127) SID-tyyliin: poikkeukset ryhmän oletuksiin (GM_FAMILY, GM_TONE). Kellot ja
+# metallit rengasmodulaatiolla (ring_mix säilyttää perussävelen), bassot subilla, saturaatiolla ja
+# resonoivalla suodattimella, puhaltimet ja padit pulssinleveyden vaihtelulla, leadit syncillä.
+def _t(**kw):
+    return kw
+
+
+PLUCK = _t(attack=.002, sustain=0, vibrato=0, detune=0)
+GM_PROGRAM = {
+    # piano
+    1: _t(cutoff=3500),                                                          # kirkas piano
+    2: _t(detune=6),                                                             # sähköflyygeli
+    3: _t(detune=25),                                                            # honky-tonk
+    4: _t(wave="triangle", decay=1.0, sustain=.25, release=.3, filter="none",    # Rhodes
+          tremolo=.15, tremolo_rate=4),
+    5: _t(wave="pulse12", filter_env=2, filter_decay=.2, cutoff=2000, detune=8),  # FM-piano
+    6: _t(wave="pulse12", decay=.6, sustain=0, cutoff=4000, filter_env=1, filter_decay=.1),  # cembalo
+    7: _t(wave="pulse12", decay=.3, sustain=.2, cutoff=1500, resonance=3,        # clavinet
+          filter_env=2.5, filter_decay=.12, filter_vel=1.5),
+    # kellot ja mallet-soittimet
+    8: _t(wave="sine", ring=4.2, ring_mix=.25, decay=.8, release=.4),            # celesta
+    9: _t(wave="sine", ring=5.4, ring_mix=.35, decay=1.2, release=.5),           # kellopeli
+    10: _t(ring=3, ring_mix=.2, decay=.9),                                       # soittorasia
+    11: _t(wave="sine", ring=4, ring_mix=.1, decay=1.8, release=.6,             # vibrafoni
+           tremolo=.35, tremolo_rate=5.5),
+    12: _t(decay=.5, filter="low", cutoff=2500),                                 # marimba
+    13: _t(ring=3, ring_mix=.15, decay=.25),                                     # ksylofoni
+    14: _t(wave="sine", ring=2.76, ring_mix=.45, decay=3.0, release=1.0),        # putkikellot
+    15: _t(wave="pulse12", decay=.8, filter="low", cutoff=3000, filter_env=1.5,  # dulcimer
+           filter_decay=.2, detune=10),
+    # urut
+    16: _t(sub=.5),                                                              # drawbar
+    17: _t(decay=.25, sustain=.6, sub=.4, filter_env=1.5, filter_decay=.1),      # perkussiourut
+    18: _t(drive=.4, sub=.4, detune=8, tremolo=.2, tremolo_rate=6),              # rock-urut (leslie)
+    19: _t(sub=.7, detune=8, attack=.06, release=.4, cutoff=2500),               # kirkkourut
+    20: _t(wave="pulse25", detune=10, cutoff=2000),                              # harmoni
+    21: _t(wave="pulse25", detune=18, attack=.03, cutoff=2500),                  # harmonikka (musette)
+    22: _t(wave="pulse12", vibrato=15, attack=.03, cutoff=2500, filter_vel=1, detune=0),   # huuliharppu
+    23: _t(wave="pulse25", detune=14),                                           # bandoneon
+    # kitarat
+    24: _t(cutoff=1500, filter_env=1.5),                                         # nailon
+    25: _t(cutoff=2500, detune=5),                                               # teräs
+    26: _t(cutoff=900, filter_env=1),                                            # jazz
+    27: _t(decay=.6, cutoff=2000, filter_env=1.5),                               # puhdas sähkö
+    28: _t(decay=.12, sustain=0, cutoff=800, filter_decay=.05),                  # vaimennettu
+    29: _t(wave="saw", drive=.7, decay=.3, sustain=.7, cutoff=3000, filter_env=0,   # särö
+           resonance=1.2, detune=6),
+    30: _t(wave="saw", drive=1.0, decay=.3, sustain=.8, cutoff=2500, filter_env=0,  # distortion
+           resonance=1.5, detune=10, sub=.3),
+    31: _t(wave="sine", decay=1.0, sustain=0, filter="none"),                    # huiluäänet
+    # bassot
+    32: _t(sub=.3, drive=.2, decay=.5, sustain=.4),                              # kontrabasso (jazz)
+    33: _t(wave="pulse25", filter="low", cutoff=500, resonance=1.2, filter_key=.5,  # sormibasso
+           filter_env=1.5, filter_decay=.12, filter_vel=1, sub=.4, drive=.3),
+    34: _t(wave="pulse25", filter="low", cutoff=800, filter_key=.5, filter_env=2,   # plektrabasso
+           filter_decay=.08, filter_vel=1, sub=.3, drive=.4),
+    35: _t(sub=.3, glide=.06, vibrato=8, drive=.25),                             # nauhaton
+    36: _t(wave="pulse12", filter="low", cutoff=600, resonance=3, filter_env=3,  # slap 1
+           filter_decay=.07, filter_vel=1.5, sub=.3, drive=.3, decay=.25, sustain=.3),
+    37: _t(wave="pulse25", filter="low", cutoff=600, resonance=3, filter_env=3,  # slap 2
+           filter_decay=.07, filter_vel=1.5, sub=.3, drive=.3, decay=.25, sustain=.3),
+    38: _t(wave="saw", filter="low", cutoff=250, resonance=4, filter_key=.5,     # syntikkabasso 1 (SID)
+           filter_env=3.5, filter_decay=.18, filter_vel=1, sub=.5, drive=.4),
+    39: _t(wave="pulse25", pwm=.2, pwm_rate=.5, filter="low", cutoff=400,        # syntikkabasso 2
+           resonance=2.5, filter_key=.5, filter_env=2.5, filter_decay=.25, sub=.5, drive=.3, glide=.03),
+    # jouset
+    40: _t(vibrato=14, cutoff=2500),                                             # viulu
+    41: _t(cutoff=2000),                                                         # alttoviulu
+    42: _t(cutoff=1500, sub=.2),                                                 # sello
+    43: _t(cutoff=900, sub=.4, drive=.2),                                        # kontrabasso
+    44: _t(tremolo=.6, tremolo_rate=9),                                          # tremolojouset
+    45: _t(**PLUCK, decay=.3, release=.1, filter_env=1.5, filter_decay=.15),     # pizzicato
+    46: _t(**PLUCK, wave="triangle", decay=1.2, release=.3, filter="none"),      # harppu
+    47: _t(**PLUCK, wave="triangle", decay=.8, release=.3, filter="none", sub=.3),   # patarummut
+    # yhtyeet ja kuorot
+    49: _t(attack=.25),                                                          # hidas jousisto
+    50: _t(detune=16, cutoff=2500, filter_env=1, filter_decay=.5),               # syntikkajouset 1
+    51: _t(wave="pulse25", pwm=.2, pwm_rate=.6, detune=10),                      # syntikkajouset 2
+    52: _t(wave="pulse25", pwm=.25, pwm_rate=.4, attack=.15, cutoff=1200,        # kuoro aa
+           vibrato=8, detune=10),
+    53: _t(wave="triangle", attack=.12, cutoff=900, vibrato=6, detune=8),        # kuoro oo
+    54: _t(wave="pulse12", pwm=.3, pwm_rate=.3, cutoff=1500),                    # syntikkaääni
+    55: _t(wave="saw", attack=.002, decay=.4, sustain=0, release=.2, sync=2,     # orkesteri-isku
+           sync_env=2, sync_decay=.15, drive=.5, sub=.4, detune=15),
+    # vasket
+    56: _t(cutoff=1500),                                                         # trumpetti
+    57: _t(cutoff=900, sub=.3),                                                  # pasuuna
+    58: _t(cutoff=500, sub=.5, drive=.3),                                        # tuuba
+    59: _t(wave="pulse12", cutoff=1200, resonance=3, filter_env=.5),             # sordinotrumpetti
+    60: _t(cutoff=600, resonance=.8, filter_env=.8, attack=.05),                 # käyrätorvi
+    61: _t(wave="saw", detune=12, cutoff=1300),                                  # vaskisektio
+    62: _t(wave="saw", detune=10, cutoff=700, resonance=2, filter_env=3,         # syntikkavaski 1
+          filter_decay=.3, filter_vel=1),
+    63: _t(wave="pulse25", pwm=.2, pwm_rate=.7, cutoff=900, resonance=1.5,      # syntikkavaski 2
+          filter_env=2, filter_decay=.4),
+    # ruokopuhaltimet
+    64: _t(pwm=.08, pwm_rate=.6, vibrato=10, cutoff=2500),                       # sopraanosaksofoni
+    65: _t(pwm=.08, pwm_rate=.6, vibrato=10, cutoff=2000),                       # alttosaksofoni
+    66: _t(pwm=.08, pwm_rate=.6, vibrato=10, cutoff=1500),                       # tenorisaksofoni
+    67: _t(pwm=.08, pwm_rate=.6, vibrato=8, cutoff=1000, sub=.3),                # baritonisaksofoni
+    68: _t(wave="pulse12", cutoff=3000, resonance=1.5, vibrato=8),               # oboe
+    69: _t(wave="pulse12", cutoff=2000, vibrato=8),                              # englannintorvi
+    70: _t(cutoff=900, sub=.3),                                                  # fagotti
+    71: _t(wave="square", cutoff=1800, vibrato=0),                               # klarinetti: parittomat
+    # huilut
+    72: _t(vibrato=10, attack=.02),                                              # piccolo
+    74: _t(vibrato=4),                                                           # nokkahuilu
+    75: _t(attack=.06, vibrato=10),                                              # panhuilu
+    76: _t(wave="sine", vibrato=6),                                              # pullo
+    77: _t(vibrato=18),                                                          # shakuhachi
+    78: _t(wave="sine", vibrato=16),                                             # vihellys
+    79: _t(wave="sine", vibrato=8),                                              # okariina
+    # leadit
+    81: _t(wave="saw", pwm=0, sync=1.8, sync_env=1.5, sync_decay=.3, detune=6),  # saha-lead (sync)
+    82: _t(vibrato=20, pwm=0),                                                   # calliope
+    83: _t(wave="pulse12", filter_env=3, filter_decay=.05),                      # chiff
+    84: _t(wave="saw", pwm=0, drive=.6),                                         # charang
+    85: _t(wave="pulse25", pwm=.3, pwm_rate=.4),                                 # voice-lead
+    86: _t(wave="saw", pwm=0, ring=1.5, ring_mix=.5),                            # kvintit
+    87: _t(wave="saw", pwm=0, sub=.6, drive=.4),                                 # basso + lead
+    # padit
+    88: _t(wave="triangle", ring=3, ring_mix=.2),                                # new age
+    89: _t(cutoff=800, detune=16),                                               # lämmin
+    90: _t(wave="pulse25", pwm=.25, pwm_rate=.5, detune=10, filter_env=1,        # polysynth
+          filter_decay=.5),
+    91: _t(wave="pulse25", pwm=.3, pwm_rate=.3, cutoff=1000),                    # kuoropad
+    92: _t(cutoff=1500, attack=.4),                                              # jousella
+    93: _t(wave="pulse25", ring=2.5, ring_mix=.5),                               # metallinen
+    94: _t(wave="triangle", detune=20, ring=4, ring_mix=.15),                    # halo
+    95: _t(cutoff=400, resonance=3, filter_env=4, filter_decay=2.5),             # pyyhkäisy
+    # efektit
+    96: _t(wave="sine", ring=5.5, ring_mix=.4, decay=1.0, sustain=0),            # sade
+    97: _t(wave="saw", detune=20, attack=.4, filter="low", cutoff=1000),         # elokuva
+    98: _t(wave="sine", ring=3.7, ring_mix=.5, decay=1.5, sustain=.1),           # kristalli
+    99: _t(wave="pulse25", pwm=.3, pwm_rate=.4, detune=12),                      # ilmakehä
+    100: _t(wave="saw", sync=2, filter="low", cutoff=5000),                      # kirkkaus
+    101: _t(ring=1.33, attack=.5),                                               # peikot
+    102: _t(wave="triangle", tremolo=.5, tremolo_rate=3),                        # kaiut
+    103: _t(wave="pulse25", sync=3, sync_env=2, sync_decay=1.0),                 # sci-fi
+    # kansansoittimet
+    104: _t(wave="pulse12", filter="low", cutoff=2500, resonance=4, filter_env=1.5,   # sitar
+           filter_decay=.3, detune=8),
+    105: _t(wave="pulse12", decay=.25, sustain=0),                               # banjo
+    106: _t(wave="pulse12", decay=.2, sustain=0, filter="low", cutoff=2000, resonance=2),  # shamisen
+    107: _t(decay=.6, sustain=0),                                                # koto
+    108: _t(wave="sine", ring=3, ring_mix=.25, decay=.4, sustain=0),             # kalimba
+    109: _t(wave="pulse12", decay=.1, sustain=.9, detune=10, sub=.3),            # säkkipilli
+    110: _t(wave="saw", decay=.2, sustain=.7, vibrato=16, filter="low", cutoff=2500, detune=6),  # fiddle
+    111: _t(wave="pulse12", decay=.2, sustain=.7, vibrato=14, filter="low", cutoff=3000),       # shanai
+    # lyömäsoittimet
+    112: _t(wave="sine", ring=4.1, ring_mix=.5, decay=.6),                       # kulkuset
+    113: _t(ring=2.5, ring_mix=.4, decay=.3),                                    # agogo
+    114: _t(ring=2.9, ring_mix=.3, decay=.5),                                    # peltirummut
+    115: _t(wave="pulse12", decay=.05, filter="band", cutoff=1500, resonance=2),  # puupalikka
+    116: _t(decay=.6, sub=.6, drive=.3, filter="low", cutoff=300),               # taiko
+    117: _t(decay=.4, sub=.3, filter="low", cutoff=800, filter_env=2, filter_decay=.1),  # melodinen tomi
+    118: _t(wave="sine", decay=.3, sub=.5, drive=.5),                            # syntikkarumpu
+    119: _t(wave="noise", attack=1.0, decay=.05, sustain=0, release=.05,         # takaperoinen symbaali
+           filter="high", cutoff=3000),
+    # ääniefektit
+    122: _t(attack=1.0, decay=1.0, sustain=.6, release=1.0),                    # meren kohina
+    123: _t(wave="sine", vibrato=200, vibrato_rate=12, decay=.2, sustain=.5),    # lintu
+    124: _t(wave="square", ring=1.25, sustain=1, decay=0),                       # puhelin
+    125: _t(sustain=1, decay=0, tremolo=.8, tremolo_rate=12),                    # helikopteri
 }
 
 # General MIDI -ryhmä (soitin // 8) -> chiptune-ääni
@@ -163,7 +325,7 @@ def default_instrument(program, ch):
         return {"wave": "drums", "attack": 0, "decay": 0, "sustain": 0, "release": 0,
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
-                "kit": "orchestra" if program == ORCHESTRA_KIT else "standard"}
+                "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
@@ -171,7 +333,7 @@ def default_instrument(program, ch):
             "pwm": .15 if lead else 0, "pwm_rate": .8 if lead else 0,
             **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8])),
             **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
-            "kit": "standard", **PROGRAM_TONE.get(program or 0, {})}
+            "kit": "standard", **EXTRA_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -418,12 +580,12 @@ def c_inst(i):
     wave, pw = WAVES[i["wave"]]
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
-            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s}") % (
+            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
         i["filter_env"], i["filter_decay"], i["filter_vel"], i["detune"],
-        *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])])
+        *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])], *(i[k] for k in EXTRA_KEYS))
 
 
 MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3, "MEV_PROGRAM": 4}   # midisidious.h

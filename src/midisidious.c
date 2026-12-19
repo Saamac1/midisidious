@@ -195,7 +195,7 @@ static float voice_sample(Mds *m, MdsVoice *v)
     }
     if (v->ring > 0.0f) {                      /* rengasmodulaatio: kerrotaan kanttiaallolla */
         float dr = f * v->ring / (float)m->rate;
-        x *= osc(W_SQUARE, v->pr, dr, .5f);
+        x *= 1.0f - v->ring_mix + v->ring_mix * osc(W_SQUARE, v->pr, dr, .5f);
         v->pr = advance(v->pr, dr);
     }
     if (v->sub > 0.0f) {                       /* sini oktaavia alempana */
@@ -204,6 +204,7 @@ static float voice_sample(Mds *m, MdsVoice *v)
     }
     if (v->drive > 0.0f) x = tanhf(v->drive * x) * v->dnorm;
     if (v->filtered) x = biquad_run(&v->flt, x);
+    if (v->trem > 0.0f) x *= 1.0f - v->trem * (.5f + .5f * sinf(2.0f * PI * v->trem_rate * t));
     return x * env_step(v, t, m->rate);
 }
 
@@ -428,6 +429,9 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->sub = in->sub;
     if (in->drive > 0.0f) { v->drive = 1.0f + 9.0f * in->drive; v->dnorm = 1.0f / tanhf(v->drive); }
     v->ring = in->ring;
+    v->ring_mix = in->ring_mix;
+    v->trem = in->tremolo;
+    v->trem_rate = in->tremolo_rate;
     if (in->sync >= 1.0f) {
         v->sync = v->sync_r = in->sync;
         v->sync_env = in->sync_env;

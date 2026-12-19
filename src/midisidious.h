@@ -58,6 +58,8 @@ typedef struct {
     float   arp;               /* Hz: kanavan soivat nuotit vuorotellen yhdellä äänellä (0 = ei) */
     float   glide;             /* s: liuku kanavan edellisestä nuotista (0 = ei) */
     uint8_t kit;               /* MUS_KIT_*: rumpusetti, vain MUS_DRUMS */
+    float   tremolo, tremolo_rate;   /* voimakkuuden vaihtelu 0..1 ja nopeus (Hz) */
+    float   ring_mix;          /* 0..1: rengasmodulaation osuus (1 = vain moduloitu, SID) */
 } MusicInstrument;
 
 typedef struct {
@@ -94,6 +96,7 @@ typedef struct {
     int8_t   transpose;
     uint8_t  arp, arp_note;                  /* arpeggioääni ja sen soiva nuotti */
     float    arp_rate;                       /* Hz */
+    float    trem, trem_rate, ring_mix;      /* tremolo (syvyys, Hz), rengasmodulaation osuus */
     uint8_t  comp;                           /* rummun osa (note = rummun nuotti): uudelleenlyönti */
     float    gl, gr;
     uint32_t n, len, rel_n;

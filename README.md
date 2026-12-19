@@ -65,11 +65,24 @@ Soitin ei ole säieturvallinen: lukitse kutsut, jos soitat äänisäikeessä.
 ## Soittimet: KAPPALE.mid.himmeli.cfg
 
 Jokaisella kanavan ja soittimen yhdistelmällä on oma soitin, joten
-soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI -ryhmästä
-(basso = kolmio, urut = kantti, jouset = saha …); pizzicato, harppu ja
-patarummut ovat näppäiltyjä tai lyötyjä, vaikka GM laskee ne jousiin.
-Useimmilla GM-ryhmillä on oletuksena alipäästösuodatin ja osalla detune
-(esim. jouset, urut, vasket, pad). Kanava 10 on rummut; sen soitin valitsee
+soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
+-pankista, jonka jokainen soitin on tehty SID-tyyliin (`GM_FAMILY`,
+`GM_TONE` ja `GM_PROGRAM` tiedostossa `tools/mid2c.py`):
+
+- kellot ja metallit (celesta, kellopeli, putkikellot, vibrafoni, kalimba …):
+  rengasmodulaatio, jossa perussävel säilyy (`ring_mix`)
+- bassot: pulssi tai saha, resonoiva suodatin verhokäyrällä, sub ja
+  saturaatio; syntikkabassot klassisina SID-bassoina
+- urut: sub ja detune, rock-urut leslie-tremololla; kirkkourut täyteläiset
+- puhaltimet, kuorot ja padit: pulssinleveyden vaihtelu; klarinetti
+  kanttina (parittomat yläsävelet)
+- leadit: saha-lead syncillä, kvintti-lead rengasmodulaatiolla
+- jouset: tremolojouset tremololla; pizzicato, harppu ja patarummut
+  näppäiltyinä tai lyötyinä, vaikka GM laskee ne jousiin
+- särökitarat saturaatiolla, cembalo ja clavinet kapealla pulssilla
+
+Pankinvalintaa (CC 0/32) ei käytetä: GM-numeron variaatio soi GM-soittimena,
+ja sen voi korjata osiolla `[program P]`. Kanava 10 on rummut; sen soitin valitsee
 setin (49 = orkesterisetti, muut = vakiosetti).
 
 MIDI-tiedoston viereen voi kirjoittaa INI-tiedoston, joka korvaa oletukset.
@@ -151,6 +164,8 @@ kit = orchestra
 | `sync_env`, `sync_decay` | syncin suhde nuotin alussa oktaaveina (-4…4), laskee `sync`iin ajassa `sync_decay` (s): klassinen sync-pyyhkäisy |
 | `arp` | Hz (0–60): kanavan soivat nuotit (enintään 8) nousevassa järjestyksessä yhdellä äänellä; pitopedaali pitää nuotit mukana |
 | `glide` | s (0–5): uusi nuotti liukuu kanavan edellisestä nuotista |
+| `ring_mix` | 0–1: rengasmodulaation osuus; 1 = SID (perussävel katoaa), pienempi säilyttää perussävelen (kellot) |
+| `tremolo`, `tremolo_rate` | voimakkuuden vaihtelu 0–1 ja nopeus (Hz) |
 | `kit` | rumpukanavalla `standard` tai `orchestra` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
 | `bass` (`[song]`) | dB (-12…12): koko kappaleen alataajuuksien korostus, low shelf 100 Hz |
 

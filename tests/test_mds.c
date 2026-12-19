@@ -259,6 +259,7 @@ static MusicInstrument plain(int wave)
     in.attack = .001f; in.decay = 0; in.sustain = 1; in.release = .05f;
     in.volume = 1;
     in.cutoff = 5000; in.resonance = .707f;
+    in.ring_mix = 1;
     return in;
 }
 
@@ -428,6 +429,30 @@ static void test_low_end_and_sid(void)
     play_song(&in, A4, 3, 44100, 0, 44100);
     CHECK(brightness(abuf, 4410, 30000) > b0 * 1.5);
     CHECK(win_rms(abuf, 4410, 30000) > 1e-3);
+    double b_full = brightness(abuf, 4410, 30000);
+    in.ring_mix = 0;                                 /* osuus 0: ei vaikutusta */
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    CHECK(fabs(brightness(abuf, 4410, 30000) - b0) < b0 * .01);
+    in.ring_mix = .4f;                               /* välissä: perussävel ja sivutaajuudet */
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    double b_mix = brightness(abuf, 4410, 30000);
+    CHECK(b_mix > b0 * 1.2 && b_mix < b_full);
+
+    /* tremolo: voimakkuus vaihtelee 5 Hz:n tahdissa, ilman sitä tasainen */
+    in = plain(MUS_SINE);
+    double tlo[2], thi[2];
+    for (int k = 0; k < 2; k++) {
+        in.tremolo = k ? .6f : 0.0f; in.tremolo_rate = 5;
+        play_song(&in, A4, 3, 44100, 0, 44100);
+        tlo[k] = 1e9; thi[k] = 0;
+        for (int w = 1; w < 40; w++) {
+            double r = win_rms(abuf, w * 882, (w + 1) * 882);
+            if (r < tlo[k]) tlo[k] = r;
+            if (r > thi[k]) thi[k] = r;
+        }
+    }
+    CHECK(thi[0] < tlo[0] * 1.05);
+    CHECK(thi[1] > tlo[1] * 2);
 
     /* hard sync: kirkkaampi, mutta jakso pysyy sävelen jaksona (44 kHz: A4 = 100 näytettä) */
     in = plain(MUS_SAW);
