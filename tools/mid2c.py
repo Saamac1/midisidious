@@ -32,6 +32,14 @@ KAPPALE.mid.himmeli.cfg (INI):
     vibrato_rate = 5.5     # Hz
     pwm = 0.1              # pulssinleveyden vaihtelu ± (vain pulse-aallot), SID-tyyliin
     pwm_rate = 0.8         # Hz
+    filter = low           # none, low, high, band
+    cutoff = 1500          # rajataajuus, Hz (C4:llä, jos filter_key > 0)
+    resonance = 1.2        # Q, 0.5–10 (0.707 = ei korostusta)
+    filter_key = 0.5       # 0–1: rajataajuus seuraa sävelkorkeutta
+    filter_env = 2         # oktaaveja: rajataajuus nuotin alussa, laskee cutoffiin …
+    filter_decay = 0.3     # … tässä ajassa (s)
+    filter_vel = 1         # oktaaveja lisää täydellä voimakkuudella
+    detune = 10            # senttejä: kaksi oskillaattoria ±5 senttiä
 
 [DEFAULT] koskee kaikkia kanavia paitsi rumpukanavaa 10. Tuntematon osio tai avain on virhe.
 Vain Pythonin vakiokirjasto.
@@ -51,11 +59,15 @@ DRUM_CH = 9
 WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": (0, .125),
          "triangle": (1, .5), "saw": (2, .5), "sine": (3, .5), "noise": (4, .5), "drums": (5, .5)}
 WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS"]
+FILTER_C = ["MUS_FILTER_NONE", "MUS_FILTER_LOW", "MUS_FILTER_HIGH", "MUS_FILTER_BAND"]
 FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release": (0, 10),
               "volume": (0, 4), "pan": (-1, 1), "vibrato": (0, 200), "vibrato_rate": (0, 30),
-              "pwm": (0, .45), "pwm_rate": (0, 20)}
+              "pwm": (0, .45), "pwm_rate": (0, 20), "cutoff": (20, 20000), "resonance": (.5, 10),
+              "filter_key": (0, 1), "filter_env": (-8, 8), "filter_decay": (0, 10), "filter_vel": (0, 4),
+              "detune": (0, 100)}
+FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
-CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave"}
+CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter"}
 SONG_KEYS = {"volume"}
 KEEP_CC = {7, 10, 11, 64, 120, 121, 123}
 
@@ -80,6 +92,28 @@ GM_FAMILY = [
     ("noise",    .01,  .3,  0,   .2,  .4,  0),    # ääniefektit
 ]
 
+# GM-ryhmän sointi: suodatin, rajataajuus, Q, seuranta, verho (okt), verhon kesto, voimakkuus (okt), detune
+NO_FILTER = ("none", 5000, .707, 0, 0, .3, 0, 0)
+GM_TONE = [
+    ("low", 2500, .7,  .5, 1.5, .4,  1.0, 0),       # piano: kirkas isku, tummuu
+    NO_FILTER,                                      # kellot, marimba
+    ("low", 3000, .7,  .5, 0,   .3,  0,   6),       # urut: leveä, ei verhoa
+    ("low", 2000, 1.0, .5, 2.0, .25, 1.0, 0),       # kitara: näppäys
+    NO_FILTER,                                      # basso (kolmio on jo pehmeä)
+    ("low", 1800, .7,  .7, .5,  .3,  1.0, 10),      # jouset: leveä, voimakkuus kirkastaa
+    ("low", 1500, .7,  .7, 0,   .3,  1.0, 12),      # yhtye, kuoro
+    ("low", 1200, 1.2, .7, 1.5, .25, 1.5, 6),       # vaskipuhaltimet: "bwaap"
+    ("low", 2500, .8,  .5, .5,  .2,  1.0, 0),       # ruoko
+    NO_FILTER,                                      # huilut, pillit
+    ("low", 4000, 1.5, .5, 1.0, .3,  .5,  8),       # lead
+    ("low", 1200, 1.0, .5, 0,   .3,  1.0, 14),      # pad
+    NO_FILTER,                                      # efektit
+    NO_FILTER,                                      # kansansoittimet
+    NO_FILTER,                                      # lyömäsoittimet
+    NO_FILTER,                                      # ääniefektit
+]
+TONE_KEYS = ("filter", "cutoff", "resonance", "filter_key", "filter_env", "filter_decay", "filter_vel", "detune")
+
 
 class MidiError(Exception):
     pass
@@ -89,12 +123,13 @@ def default_instrument(program, ch):
     if ch == DRUM_CH:
         return {"wave": "drums", "attack": 0, "decay": 0, "sustain": 0, "release": 0,
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
-                "pwm": 0, "pwm_rate": 0}
+                "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER))}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
             "pan": 0.0, "transpose": 0, "vibrato": vib, "vibrato_rate": 5.5,
-            "pwm": .15 if lead else 0, "pwm_rate": .8 if lead else 0}
+            "pwm": .15 if lead else 0, "pwm_rate": .8 if lead else 0,
+            **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8]))}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -210,6 +245,10 @@ def parse_value(path, sec, key, raw):
         if raw not in WAVES:
             raise MidiError("%s: [%s] tuntematon wave = %s (on: %s)" % (path, sec, raw, ", ".join(WAVES)))
         return raw
+    if key == "filter":
+        if raw not in FILTERS:
+            raise MidiError("%s: [%s] tuntematon filter = %s (on: %s)" % (path, sec, raw, ", ".join(FILTERS)))
+        return raw
     lo, hi = FLOAT_KEYS.get(key) or INT_KEYS[key]
     try:
         v = int(raw) if key in INT_KEYS else float(raw)
@@ -289,9 +328,12 @@ def c_ident(name):
 
 def c_inst(i):
     wave, pw = WAVES[i["wave"]]
-    return "{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff}" % (
+    return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
+            "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
-        i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"])
+        i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
+        FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
+        i["filter_env"], i["filter_decay"], i["filter_vel"], i["detune"])
 
 
 MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3}   # midisidious.h

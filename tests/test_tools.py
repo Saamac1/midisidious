@@ -111,6 +111,11 @@ class Mid2cTest(unittest.TestCase):
         lead = self.convert(midi([[(0, b"\xc0\x50"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
         self.assertEqual(lead["insts"][0]["wave"], "square")        # 80 = lead …
         self.assertGreater(lead["insts"][0]["pwm"], 0)              # … pulssinleveys vaihtelee
+        strings = song["insts"][2]                                   # jouset: alipäästö ja detune
+        self.assertEqual(strings["filter"], "low")
+        self.assertGreater(strings["detune"], 0)
+        self.assertEqual(song["insts"][0]["filter"], "none")        # basso: ei suodatinta
+        self.assertEqual(song["insts"][9]["filter"], "none")        # rummut: ei suodatinta
 
     def test_cfg(self):
         cfg = ("[DEFAULT]\nrelease = 0.5\n[song]\nvolume = 0.7\n"
@@ -124,6 +129,16 @@ class Mid2cTest(unittest.TestCase):
         self.assertNotEqual(song["insts"][9]["release"], 0.5)
         self.assertEqual(song["volume"], 0.7)
 
+    def test_cfg_filter_and_detune(self):
+        cfg = ("[DEFAULT]\nfilter = none\n[1]\nfilter = band\ncutoff = 800\nresonance = 4\n"
+               "filter_key = 1\nfilter_env = -2\nfilter_decay = 0.5\nfilter_vel = 2\ndetune = 15\n")
+        song = self.convert(midi([[(0, b"\xc1\x30"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        i = song["insts"][0]
+        self.assertEqual([i[k] for k in mid2c.TONE_KEYS], ["band", 800, 4, 1, -2, .5, 2, 15])
+        self.assertEqual(song["insts"][1]["filter"], "none")        # DEFAULT ohittaa GM-oletuksen
+        self.assertIn("MUS_FILTER_BAND, 800.0f, 4.000f, 1.000f, -2.000f, 0.5000f, 2.000f, 15.00f}",
+                      mid2c.c_inst(i))
+
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
         for cfg, msg in [("[17]\nvolume = 1\n", r"tuntematon osio \[17\]"),
@@ -133,7 +148,11 @@ class Mid2cTest(unittest.TestCase):
                          ("[1]\nwave = kazoo\n", r"tuntematon wave = kazoo"),
                          ("[2]\nsustain = 2\n", r"sustain = 2 ei ole välillä"),
                          ("[2]\ntranspose = 1.5\n", r"virheellinen transpose = 1.5"),
-                         ("[2]\npwm = 0.6\n", r"pwm = 0.6 ei ole välillä")]:
+                         ("[2]\npwm = 0.6\n", r"pwm = 0.6 ei ole välillä"),
+                         ("[2]\nfilter = notch\n", r"tuntematon filter = notch"),
+                         ("[2]\ncutoff = 10\n", r"cutoff = 10 ei ole välillä"),
+                         ("[2]\nresonance = 20\n", r"resonance = 20 ei ole välillä"),
+                         ("[2]\ndetune = -5\n", r"detune = -5 ei ole välillä")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)

@@ -4,7 +4,8 @@
  * Kappaleet ovat valmiiksi muunnettuja tapahtumalistoja (tools/mid2c.py:
  * MIDI -> C-data, ks. music.h). Soitin laskee äänet itse: pulssi (PWM:llä),
  * kolmio, saha, sini, kohina ja kohinasta ja pudottavista sävelistä lasketut
- * rummut. ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
+ * rummut. Suodatin omalla verhokäyrällään, detune, eksponentiaaliset
+ * ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
  * Ei riippuvuuksia (vain libm), ei muistinvarausta soiton aikana.
  *
  * Käyttö:  Mds m; mds_init(&m, 44100, 1); mds_play(&m, music_find("kappale"));
@@ -20,6 +21,7 @@
 
 enum { MEV_OFF, MEV_ON, MEV_CC, MEV_BEND };          /* MusicEvent.type */
 enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS };   /* soittimen aalto */
+enum { MUS_FILTER_NONE, MUS_FILTER_LOW, MUS_FILTER_HIGH, MUS_FILTER_BAND };  /* soittimen suodatin */
 
 typedef struct {
     uint32_t ms;               /* aika kappaleen alusta */
@@ -35,6 +37,13 @@ typedef struct {
     float   vib_rate, vib_cents;
     int     transpose;         /* puolisävelaskelia */
     float   pwm, pwm_rate;     /* pulssinleveyden vaihtelu (±, kolmio-LFO, Hz) – SID-tyyliin */
+    uint8_t filter;            /* MUS_FILTER_* */
+    float   cutoff, resonance; /* rajataajuus (Hz) ja Q */
+    float   filter_key;        /* 0..1: rajataajuus seuraa sävelkorkeutta (1 = täysin, C4 = cutoff) */
+    float   filter_env;        /* oktaaveja: rajataajuus nuotin alussa, laskee cutoffiin … */
+    float   filter_decay;      /* … tässä ajassa (s, -60 dB) */
+    float   filter_vel;        /* oktaaveja lisää täydellä voimakkuudella */
+    float   detune;            /* senttejä: toinen oskillaattori, ±detune/2 (0 = yksi) */
 } MusicInstrument;
 
 typedef struct {
@@ -55,7 +64,12 @@ typedef struct {
     float    lfo_rate, lfo_depth;            /* vibrato (Hz) */
     float    ph, pw, pwm, pwm_rate;
     MdsBiquad flt;
-    float    peak, attack, decay, sustain, release, rel_level, vel;
+    float    ph2, det;                       /* detune: toisen oskillaattorin vaihe, taajuussuhde */
+    float    peak, attack, decay, sustain, release, vel;
+    float    env, k_dec, k_rel;              /* verhokäyrä: taso ja eksponentiaaliset kertoimet */
+    uint8_t  stage;                          /* 0 attack, 1 decay/sustain (gate päällä) */
+    uint8_t  ftype;                          /* MUS_FILTER_* (soittimen suodatin) */
+    float    fc_base, fc_env, fc_dec, q;     /* rajataajuus ilman verhoa, verhon oktaavit ja kesto (s), Q */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;

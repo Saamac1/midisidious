@@ -217,6 +217,156 @@ static void test_pitch_and_timbre(void)
     CHECK(pk[0] > pk[2] * .6f && pk[1] > pk[2] * .6f);
 }
 
+/* ---- sointi: eksponentiaalinen verho, suodatin, detune ------------------------ */
+static double win_rms(const float *st, int from, int to)          /* vasen kanava, näytteet */
+{
+    double sum = 0;
+    for (int i = from; i < to; i++) sum += (double)st[2 * i] * st[2 * i];
+    return sqrt(sum / (to - from));
+}
+
+static double brightness(const float *st, int from, int to)       /* derivaatan teho / teho */
+{
+    double d = 0, e = 0;
+    for (int i = from + 1; i < to; i++) {
+        double x = st[2 * i], dx = x - st[2 * (i - 1)];
+        d += dx * dx; e += x * x;
+    }
+    return e > 0 ? d / e : 0;
+}
+
+/* soittaa yhden nuotin (A4) sekunnin ajan soittimella in abuf:iin; off_ms: nuotti pois */
+static void play_note(const MusicInstrument *in, int velocity, uint32_t off_ms)
+{
+    MusicSong song = test_song();
+    static MusicEvent ev[3];
+    ev[0] = (MusicEvent){ 0, MEV_ON, 0, 69, (uint8_t)velocity };
+    ev[1] = (MusicEvent){ off_ms, MEV_OFF, 0, 69, 0 };
+    ev[2] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
+    song.ev = ev; song.count = 3;
+    song.inst[0] = *in;
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+}
+
+static MusicInstrument plain(int wave)
+{
+    MusicInstrument in;
+    memset(&in, 0, sizeof in);
+    in.wave = (uint8_t)wave; in.pw = .5f;
+    in.attack = .001f; in.decay = 0; in.sustain = 1; in.release = .05f;
+    in.volume = 1;
+    in.cutoff = 5000; in.resonance = .707f;
+    return in;
+}
+
+static void test_tone(void)
+{
+    /* decay putoaa eksponentiaalisesti: puolessa välissä -30 dB (lineaarinen olisi -6 dB) */
+    MusicInstrument in = plain(MUS_PULSE);
+    in.decay = .4f; in.sustain = 0;
+    play_note(&in, 127, 1000);
+    double r0 = win_rms(abuf, 0, 882), rh = win_rms(abuf, 8379, 9261);   /* 0–20 ms, 190–210 ms */
+    CHECK(rh < r0 * .1 && rh > r0 * .005);
+
+    /* sustain-taso pysyy */
+    in.decay = .1f; in.sustain = .5f;
+    play_note(&in, 127, 1000);
+    double rs = win_rms(abuf, 13230, 17640);                             /* 300–400 ms */
+    in.decay = 0; in.sustain = 1;
+    play_note(&in, 127, 1000);
+    double rf = win_rms(abuf, 13230, 17640);
+    CHECK(rs > rf * .45 && rs < rf * .55);
+
+    /* release eksponentiaalisesti, ääni vapautuu releasen jälkeen */
+    in.release = .4f;
+    MusicSong song = test_song();
+    static const MusicEvent REL[] = { { 0, MEV_ON, 0, 69, 127 }, { 100, MEV_OFF, 0, 69, 0 },
+                                      { 2000, MEV_CC, 0, 7, 127 } };
+    song.ev = REL; song.count = 3; song.inst[0] = in;
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100 * 45 / 100);                                /* 450 ms */
+    r0 = win_rms(abuf, 2646, 3528);                                      /* 60–80 ms */
+    rh = win_rms(abuf, 12348, 13230);                                    /* 280–300 ms */
+    CHECK(rh < r0 * .1 && rh > r0 * .005);
+    CHECK_INT(mds_voices(&mds), 1);
+    render(&mds, abuf, 441 * 7);                                         /* 520 ms */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    /* alipäästö: tummempi ja hiljaisempi, sävelkorkeus sama; ylipäästö kirkkaampi */
+    in = plain(MUS_SAW);
+    play_note(&in, 127, 1000);
+    double b_raw = brightness(abuf, 4410, 44100), e_raw = win_rms(abuf, 4410, 44100);
+    in.filter = MUS_FILTER_LOW; in.cutoff = 600;
+    play_note(&in, 127, 1000);
+    CHECK(brightness(abuf, 4410, 44100) < b_raw * .5);
+    CHECK(win_rms(abuf, 4410, 44100) < e_raw);
+    double hz = zero_cross_hz(abuf + 2 * 4410, 22050, 44100);
+    CHECK(hz > 430 && hz < 450);
+    in.filter = MUS_FILTER_HIGH; in.cutoff = 3000;
+    play_note(&in, 127, 1000);
+    CHECK(brightness(abuf, 4410, 44100) > b_raw * 2);
+    in.filter = MUS_FILTER_BAND; in.cutoff = 2000; in.resonance = 3;
+    play_note(&in, 127, 1000);
+    Stats st = render_stats(&mds, .1f);
+    CHECK(st.finite && win_rms(abuf, 4410, 44100) > 1e-3);
+
+    /* suodattimen verho: alussa kirkas, sitten tummuu */
+    in = plain(MUS_SAW);
+    in.filter = MUS_FILTER_LOW; in.cutoff = 400; in.filter_env = 4; in.filter_decay = .3f;
+    play_note(&in, 127, 1000);
+    CHECK(brightness(abuf, 0, 1323) > brightness(abuf, 22050, 26460) * 1.5);
+
+    /* voimakkuus avaa suodatinta */
+    in.filter_env = 0; in.filter_vel = 3;
+    play_note(&in, 127, 1000);
+    double b_loud = brightness(abuf, 4410, 44100);
+    play_note(&in, 30, 1000);
+    CHECK(b_loud > brightness(abuf, 4410, 44100) * 1.5);
+
+    /* sävelkorkeuden seuranta: korkea nuotti saa korkeamman rajataajuuden */
+    in.filter_vel = 0; in.filter_key = 1;
+    play_note(&in, 127, 1000);
+    double b_key = brightness(abuf, 4410, 44100);
+    in.filter_key = 0;
+    play_note(&in, 127, 1000);
+    CHECK(b_key > brightness(abuf, 4410, 44100) * 1.1);   /* A4: rajataajuus × 1,68 */
+
+    /* detune: huojunta (≈ 5 Hz) näkyy voimakkuuden vaihteluna, sävelkorkeus pysyy */
+    double lo[2], hi[2];
+    for (int k = 0; k < 2; k++) {
+        in = plain(MUS_SAW);
+        in.detune = k ? 20.0f : 0.0f;
+        play_note(&in, 127, 1000);
+        lo[k] = 1e9; hi[k] = 0;
+        for (int w = 1; w < 40; w++) {
+            double r = win_rms(abuf, w * 882, (w + 1) * 882);
+            if (r < lo[k]) lo[k] = r;
+            if (r > hi[k]) hi[k] = r;
+        }
+    }
+    CHECK(hi[0] < lo[0] * 1.1);
+    CHECK(hi[1] > lo[1] * 1.5);
+    in = plain(MUS_SINE);                            /* kaksi sahaa ylittää nollan kahdesti jaksossa */
+    in.detune = 20.0f;
+    play_note(&in, 127, 1000);
+    hz = zero_cross_hz(abuf + 2 * 4410, 22050, 44100);
+    CHECK(hz > 425 && hz < 455);
+
+    /* ääripäät pysyvät äärellisinä: suuri Q, rajataajuus yli Nyquistin, kohina suodattimella */
+    for (int w = MUS_PULSE; w <= MUS_NOISE; w++) {
+        in = plain(w);
+        in.filter = MUS_FILTER_LOW; in.cutoff = 20000; in.resonance = 10;
+        in.filter_env = 8; in.filter_decay = .2f; in.filter_key = 1; in.filter_vel = 4; in.detune = 100;
+        play_note(&in, 127, 500);
+        int ok = 1;
+        for (int i = 0; i < 88200; i++) if (!(abuf[i] == abuf[i])) ok = 0;
+        CHECK(ok && win_rms(abuf, 0, 22050) > 1e-3);
+    }
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -291,6 +441,7 @@ int main(void)
     test_events();
     test_pedal_and_channel_mode();
     test_pitch_and_timbre();
+    test_tone();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

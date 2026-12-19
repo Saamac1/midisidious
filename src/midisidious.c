@@ -67,14 +67,16 @@ static MdsVoice *alloc_voice(Mds *m)
     return best;
 }
 
-static float adsr_level(const MdsVoice *v, float t)
+#define ENV_FLOOR .001f           /* eksponentiaalinen verho: decay ja release päättyvät -60 dB:iin */
+#define FILTER_STEP 32             /* soittimen suodattimen kertoimet päivitetään näin monen näytteen välein */
+
+/* kerroin, jolla taso putoaa ENV_FLOOR:iin sec sekunnissa (0 = heti) */
+static float exp_coef(float sec, int rate)
 {
-    if (t < v->attack) return t / v->attack;
-    if (t < v->attack + v->decay) return 1.0f - (1.0f - v->sustain) * (t - v->attack) / v->decay;
-    return v->sustain;
+    return sec > 0.0f ? expf(logf(ENV_FLOOR) / (sec * (float)rate)) : 0.0f;
 }
 
-static float env_value(const MdsVoice *v, float t, int rate)
+static float env_step(MdsVoice *v, float t, int rate)
 {
     if (v->perc) {                            /* isku: lineaarisesti ylös, eksponentiaalisesti alas */
         if (t < v->attack) return .0001f + (v->peak - .0001f) * t / v->attack;
@@ -82,10 +84,44 @@ static float env_value(const MdsVoice *v, float t, int rate)
         if (k >= 1.0f) return 0.0f;
         return v->peak * powf(.0001f / v->peak, k);
     }
-    if (v->gate) return adsr_level(v, t) * v->vel;
-    float tr = (float)(v->n - v->rel_n) / (float)rate;
-    if (tr >= v->release) return 0.0f;
-    return v->rel_level * (1.0f - tr / v->release) * v->vel;
+    if (!v->gate) {
+        v->env *= v->k_rel;                   /* release: eksponentiaalisesti kohti hiljaisuutta */
+    } else if (v->stage == 0) {               /* attack: lineaarisesti ylös */
+        v->env = v->attack > 0.0f ? v->env + 1.0f / (v->attack * (float)rate) : 1.0f;
+        if (v->env >= 1.0f) { v->env = 1.0f; v->stage = 1; }
+    } else {                                  /* decay: eksponentiaalisesti kohti sustainia */
+        v->env = v->sustain + (v->env - v->sustain) * v->k_dec;
+    }
+    return v->env * v->vel;
+}
+
+static float osc(int wave, float p, float dt, float pw)
+{
+    switch (wave) {
+    case W_SINE: return sinf(2.0f * PI * p);
+    case W_TRI:  return 1.0f - 4.0f * fabsf(p - .5f);
+    case W_SQUARE: {                           /* pulssi: nouseva reuna 0:ssa, laskeva pw:ssä */
+        float p2 = p + 1.0f - pw;
+        if (p2 >= 1.0f) p2 -= 1.0f;
+        return (p < pw ? 1.0f : -1.0f) + blep(p, dt) - blep(p2, dt);
+    }
+    default: return 2.0f * p - 1.0f - blep(p, dt);
+    }
+}
+
+static float advance(float ph, float dt)
+{
+    ph += dt;
+    return ph - floorf(ph);
+}
+
+static void filter_update(Mds *m, MdsVoice *v, float t)
+{
+    static const uint8_t TYPE[] = { F_NONE, F_LOW, F_HIGH, F_BAND };
+    float fc = v->fc_base;
+    if (v->fc_env != 0.0f && v->fc_dec > 0.0f && t < v->fc_dec)
+        fc *= exp2f(v->fc_env * powf(ENV_FLOOR, t / v->fc_dec));
+    biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
 static float voice_sample(Mds *m, MdsVoice *v)
@@ -98,37 +134,34 @@ static float voice_sample(Mds *m, MdsVoice *v)
         if (v->perc && v->f1 > 0.0f)           /* rummun pudottava sävel */
             f = v->f0 * powf(v->f1 / v->f0, t < v->fdur ? t / v->fdur : 1.0f);
         if (v->lfo_depth > 0.0f) f += v->lfo_depth * sinf(2.0f * PI * v->lfo_rate * t);
-        float dt = f / (float)m->rate, p = v->ph;
-        switch (v->wave) {
-        case W_SINE: x = sinf(2.0f * PI * p); break;
-        case W_TRI:  x = 1.0f - 4.0f * fabsf(p - .5f); break;
-        case W_SQUARE: {                       /* pulssi: nouseva reuna 0:ssa, laskeva pw:ssä */
-            float pw = v->pw > 0.0f ? v->pw : .5f;
-            if (v->pwm > 0.0f) {               /* kolmio-LFO: hidas edestakainen pyyhkäisy */
-                float u = v->pwm_rate * t;
-                u -= floorf(u);
-                pw += v->pwm * (4.0f * fabsf(u - .5f) - 1.0f);
-                if (pw < .02f) pw = .02f;
-                if (pw > .98f) pw = .98f;
-            }
-            float p2 = p + 1.0f - pw;
-            if (p2 >= 1.0f) p2 -= 1.0f;
-            x = (p < pw ? 1.0f : -1.0f) + blep(p, dt) - blep(p2, dt);
-            break;
+        float pw = v->pw > 0.0f ? v->pw : .5f;
+        if (v->wave == W_SQUARE && v->pwm > 0.0f) {   /* kolmio-LFO: hidas edestakainen pyyhkäisy */
+            float u = v->pwm_rate * t;
+            u -= floorf(u);
+            pw += v->pwm * (4.0f * fabsf(u - .5f) - 1.0f);
+            if (pw < .02f) pw = .02f;
+            if (pw > .98f) pw = .98f;
         }
-        default: x = 2.0f * p - 1.0f - blep(p, dt); break;
+        if (v->det > 1.0f) {                   /* detune: kaksi oskillaattoria ±detune/2, sama teho */
+            float dt1 = f / v->det / (float)m->rate, dt2 = f * v->det / (float)m->rate;
+            x = (osc(v->wave, v->ph, dt1, pw) + osc(v->wave, v->ph2, dt2, pw)) * .70711f;
+            v->ph = advance(v->ph, dt1);
+            v->ph2 = advance(v->ph2, dt2);
+        } else {
+            float dt = f / (float)m->rate;
+            x = osc(v->wave, v->ph, dt, pw);
+            v->ph = advance(v->ph, dt);
         }
-        v->ph += dt;
-        v->ph -= floorf(v->ph);
     }
+    if (v->ftype && v->n % FILTER_STEP == 0) filter_update(m, v, t);
     if (v->filtered) x = biquad_run(&v->flt, x);
-    return x * env_value(v, t, m->rate);
+    return x * env_step(v, t, m->rate);
 }
 
 static void release(Mds *m, MdsVoice *v)
 {
+    (void)m;
     if (!v->gate) return;
-    v->rel_level = adsr_level(v, (float)v->n / (float)m->rate);
     v->gate = 0;
     v->held = 0;
     v->rel_n = v->n;
@@ -213,6 +246,8 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->pwm = in->pwm;
     v->pwm_rate = in->pwm_rate;
     v->attack = in->attack; v->decay = in->decay; v->sustain = in->sustain; v->release = in->release;
+    v->k_dec = exp_coef(in->decay, m->rate);
+    v->k_rel = exp_coef(in->release, m->rate);
     v->vel = vel * in->volume;
     v->gate = 1;
     v->note = (uint8_t)note;
@@ -221,9 +256,21 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     int n = note + in->transpose;
     v->fbase = 440.0f * powf(2.0f, (float)(n - 69) / 12.0f);
     v->f0 = v->fbase;
-    if (in->wave == MUS_NOISE) {
+    if (in->filter > MUS_FILTER_NONE && in->filter <= MUS_FILTER_BAND) {   /* soittimen suodatin */
+        v->filtered = 1;
+        v->ftype = in->filter;
+        v->fc_base = in->cutoff * powf(v->fbase / 261.63f, in->filter_key) * exp2f(in->filter_vel * vel);
+        v->fc_env = in->filter_env;
+        v->fc_dec = in->filter_decay;
+        v->q = in->resonance;
+        filter_update(m, v, 0.0f);
+    } else if (in->wave == MUS_NOISE) {
         v->filtered = 1;
         biquad_set(&v->flt, F_BAND, v->fbase * 4.0f, 1.5f, m->rate);
+    }
+    if (in->detune > 0.0f && in->wave != MUS_NOISE) {
+        v->det = powf(2.0f, in->detune / 2400.0f);
+        v->ph2 = rnd(m);
     }
     if (in->vib_cents > 0.0f) {
         v->lfo_rate = in->vib_rate;
