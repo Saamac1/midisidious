@@ -136,8 +136,25 @@ class Mid2cTest(unittest.TestCase):
         i = song["insts"][0]
         self.assertEqual([i[k] for k in mid2c.TONE_KEYS], ["band", 800, 4, 1, -2, .5, 2, 15])
         self.assertEqual(song["insts"][1]["filter"], "none")        # DEFAULT ohittaa GM-oletuksen
-        self.assertIn("MUS_FILTER_BAND, 800.0f, 4.000f, 1.000f, -2.000f, 0.5000f, 2.000f, 15.00f}",
+        self.assertIn("MUS_FILTER_BAND, 800.0f, 4.000f, 1.000f, -2.000f, 0.5000f, 2.000f, 15.00f, ",
                       mid2c.c_inst(i))
+
+    def test_cfg_sid_and_bass(self):
+        cfg = ("[song]\nbass = 6\n[1]\nsub = 0.5\ndrive = 0.4\nring = 1.5\nsync = 2\nsync_env = 2\n"
+               "sync_decay = 0.2\narp = 20\nglide = 0.08\n")
+        song = self.convert(midi([[(0, b"\xc1\x21"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        i = song["insts"][0]
+        self.assertEqual([i[k] for k in mid2c.SID_KEYS], [.5, .4, 1.5, 2, 2, .2, 20, .08])
+        self.assertEqual(song["bass"], 6)
+        self.assertEqual(song["volume"], 1.0)
+        self.assertEqual(song["insts"][1]["drive"], .35)            # 33 = basso: saturaatio oletuksena
+        self.assertEqual(song["insts"][2]["drive"], 0)
+        self.assertTrue(mid2c.c_inst(i).endswith("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f}"))
+        out = write_tmp("", ".c")
+        self.paths.append(out)
+        mid2c.write_c([song], out)
+        with open(out, encoding="utf-8") as f:
+            self.assertIn("}, 6.00f},", f.read())                   # MusicSong.bass
 
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
@@ -152,7 +169,11 @@ class Mid2cTest(unittest.TestCase):
                          ("[2]\nfilter = notch\n", r"tuntematon filter = notch"),
                          ("[2]\ncutoff = 10\n", r"cutoff = 10 ei ole välillä"),
                          ("[2]\nresonance = 20\n", r"resonance = 20 ei ole välillä"),
-                         ("[2]\ndetune = -5\n", r"detune = -5 ei ole välillä")]:
+                         ("[2]\ndetune = -5\n", r"detune = -5 ei ole välillä"),
+                         ("[2]\nsync = 0.5\n", r"sync = 0.5: 0 \(ei\) tai 1–16"),
+                         ("[2]\narp = 100\n", r"arp = 100 ei ole välillä"),
+                         ("[song]\nbass = 20\n", r"bass = 20 ei ole välillä"),
+                         ("[2]\nbass = 3\n", r"\[2\] tuntematon asetus bass")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)

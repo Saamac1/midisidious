@@ -4,8 +4,9 @@
  * Kappaleet ovat valmiiksi muunnettuja tapahtumalistoja (tools/mid2c.py:
  * MIDI -> C-data, ks. music.h). Soitin laskee äänet itse: pulssi (PWM:llä),
  * kolmio, saha, sini, kohina ja kohinasta ja pudottavista sävelistä lasketut
- * rummut. Suodatin omalla verhokäyrällään, detune, eksponentiaaliset
- * ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
+ * rummut. Suodatin omalla verhokäyrällään, detune, sub-oskillaattori,
+ * saturaatio, SID-temput (rengasmodulaatio, hard sync, arpeggio, glide),
+ * bassokorostus, eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
  * Ei riippuvuuksia (vain libm), ei muistinvarausta soiton aikana.
  *
  * Käyttö:  Mds m; mds_init(&m, 44100, 1); mds_play(&m, music_find("kappale"));
@@ -18,6 +19,7 @@
 #include <stdint.h>
 
 #define MDS_VOICES 40              /* samanaikaiset äänet (vanhin varastetaan) */
+#define MDS_ARP_NOTES 8            /* arpeggion nuotit kanavaa kohti */
 
 enum { MEV_OFF, MEV_ON, MEV_CC, MEV_BEND };          /* MusicEvent.type */
 enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS };   /* soittimen aalto */
@@ -44,6 +46,14 @@ typedef struct {
     float   filter_decay;      /* … tässä ajassa (s, -60 dB) */
     float   filter_vel;        /* oktaaveja lisää täydellä voimakkuudella */
     float   detune;            /* senttejä: toinen oskillaattori, ±detune/2 (0 = yksi) */
+    float   sub;               /* 0..1: siniaalto oktaavia alempana */
+    float   drive;             /* 0..1: tanh-saturaatio ennen suodatinta (yläsävelet bassoon) */
+    float   ring;              /* rengasmodulaatio: kantti taajuudella ring × sävel (0 = ei) */
+    float   sync;              /* hard sync: oskillaattori sync × sävel, nollautuu sävelen tahdissa (0 = ei) */
+    float   sync_env;          /* oktaaveja: syncin suhde nuotin alussa, laskee syncin … */
+    float   sync_decay;        /* … tässä ajassa (s, -60 dB) */
+    float   arp;               /* Hz: kanavan soivat nuotit vuorotellen yhdellä äänellä (0 = ei) */
+    float   glide;             /* s: liuku kanavan edellisestä nuotista (0 = ei) */
 } MusicInstrument;
 
 typedef struct {
@@ -53,6 +63,7 @@ typedef struct {
     uint32_t          length_ms;
     float             volume;
     MusicInstrument   inst[16];   /* MIDI-kanavittain */
+    float             bass;       /* dB: alataajuuksien korostus (low shelf, 100 Hz), 0 = ei */
 } MusicSong;
 
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } MdsBiquad;
@@ -70,6 +81,12 @@ typedef struct {
     uint8_t  stage;                          /* 0 attack, 1 decay/sustain (gate päällä) */
     uint8_t  ftype;                          /* MUS_FILTER_* (soittimen suodatin) */
     float    fc_base, fc_env, fc_dec, q;     /* rajataajuus ilman verhoa, verhon oktaavit ja kesto (s), Q */
+    float    pm, pm2, pr, psub;              /* syncin isäntävaiheet, renkaan ja subin vaiheet */
+    float    sub, drive, dnorm, ring;        /* sub-taso, saturaation vahvistus ja normitus, rengassuhde */
+    float    sync, sync_env, sync_dec, sync_r;   /* syncin suhde, verho (okt, s) ja nykyinen suhde */
+    float    gl_oct, glide;                  /* glide: lähtö oktaaveina kohteesta, kesto (s) */
+    int8_t   transpose;
+    uint8_t  arp, arp_note;                  /* arpeggioääni ja sen soiva nuotti */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;
@@ -84,6 +101,9 @@ typedef struct {
     float    gain, fade_step;                /* liukuva hiljennys */
     float    vol[16], expr[16], pan[16], bend[16];
     uint8_t  pedal[16];
+    float    last_f[16];                     /* kanavan edellisen nuotin taajuus (glide) */
+    uint8_t  arp_n[16], arp_note[16][MDS_ARP_NOTES], arp_down[16][MDS_ARP_NOTES];   /* arpeggio */
+    MdsBiquad shelf[2];                      /* kappaleen bassokorostus, L ja R */
 } Mds;
 
 void mds_init(Mds *m, int rate, uint32_t seed);

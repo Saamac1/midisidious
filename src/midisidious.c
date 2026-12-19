@@ -35,6 +35,20 @@ static void biquad_set(MdsBiquad *b, int type, float f, float q, int rate)
     b->a1 = -2.0f * c / a0; b->a2 = (1.0f - al) / a0;
 }
 
+/* RBJ low shelf, S = 1 */
+static void lowshelf_set(MdsBiquad *b, float f, float db, int rate)
+{
+    float A = powf(10.0f, db / 40.0f), w = 2.0f * PI * f / (float)rate, c = cosf(w);
+    float al = sinf(w) / 2.0f * 1.41421f, sa = 2.0f * sqrtf(A) * al;
+    float a0 = (A + 1.0f) + (A - 1.0f) * c + sa;
+    b->b0 = A * ((A + 1.0f) - (A - 1.0f) * c + sa) / a0;
+    b->b1 = 2.0f * A * ((A - 1.0f) - (A + 1.0f) * c) / a0;
+    b->b2 = A * ((A + 1.0f) - (A - 1.0f) * c - sa) / a0;
+    b->a1 = -2.0f * ((A - 1.0f) + (A + 1.0f) * c) / a0;
+    b->a2 = ((A + 1.0f) + (A - 1.0f) * c - sa) / a0;
+    b->z1 = b->z2 = 0.0f;
+}
+
 static float biquad_run(MdsBiquad *b, float x)
 {
     float y = b->b0 * x + b->z1;
@@ -124,13 +138,38 @@ static void filter_update(Mds *m, MdsVoice *v, float t)
     biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
+/* yksi oskillaattori; sync > 0: orja (sync × taajuus) nollautuu, kun isäntä pm kiertää */
+static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw)
+{
+    if (v->sync <= 0.0f) {
+        float x = osc(v->wave, *ph, dt, pw);
+        *ph = advance(*ph, dt);
+        return x;
+    }
+    float ds = dt * v->sync_r;
+    float x = osc(v->wave, *ph, ds, pw);
+    *pm += dt;
+    if (*pm >= 1.0f) { *pm -= 1.0f; *ph = *pm * v->sync_r; *ph -= floorf(*ph); }
+    else *ph = advance(*ph, ds);
+    return x;
+}
+
 static float voice_sample(Mds *m, MdsVoice *v)
 {
     float t = (float)v->n / (float)m->rate, x;
+    if (v->n % FILTER_STEP == 0) {             /* hitaat muutokset: syncin pyyhkäisy, suodatin */
+        if (v->sync > 0.0f) {
+            v->sync_r = v->sync;
+            if (v->sync_env != 0.0f && v->sync_dec > 0.0f && t < v->sync_dec)
+                v->sync_r *= exp2f(v->sync_env * powf(ENV_FLOOR, t / v->sync_dec));
+            if (v->sync_r < 1.0f) v->sync_r = 1.0f;
+        }
+        if (v->ftype) filter_update(m, v, t);
+    }
+    float f = v->f0;
     if (v->wave == W_NOISE) {
         x = rnd(m) * 2.0f - 1.0f;
     } else {
-        float f = v->f0;
         if (v->perc && v->f1 > 0.0f)           /* rummun pudottava sävel */
             f = v->f0 * powf(v->f1 / v->f0, t < v->fdur ? t / v->fdur : 1.0f);
         if (v->lfo_depth > 0.0f) f += v->lfo_depth * sinf(2.0f * PI * v->lfo_rate * t);
@@ -144,16 +183,21 @@ static float voice_sample(Mds *m, MdsVoice *v)
         }
         if (v->det > 1.0f) {                   /* detune: kaksi oskillaattoria ±detune/2, sama teho */
             float dt1 = f / v->det / (float)m->rate, dt2 = f * v->det / (float)m->rate;
-            x = (osc(v->wave, v->ph, dt1, pw) + osc(v->wave, v->ph2, dt2, pw)) * .70711f;
-            v->ph = advance(v->ph, dt1);
-            v->ph2 = advance(v->ph2, dt2);
+            x = (osc_run(v, &v->ph, &v->pm, dt1, pw) + osc_run(v, &v->ph2, &v->pm2, dt2, pw)) * .70711f;
         } else {
-            float dt = f / (float)m->rate;
-            x = osc(v->wave, v->ph, dt, pw);
-            v->ph = advance(v->ph, dt);
+            x = osc_run(v, &v->ph, &v->pm, f / (float)m->rate, pw);
         }
     }
-    if (v->ftype && v->n % FILTER_STEP == 0) filter_update(m, v, t);
+    if (v->ring > 0.0f) {                      /* rengasmodulaatio: kerrotaan kanttiaallolla */
+        float dr = f * v->ring / (float)m->rate;
+        x *= osc(W_SQUARE, v->pr, dr, .5f);
+        v->pr = advance(v->pr, dr);
+    }
+    if (v->sub > 0.0f) {                       /* sini oktaavia alempana */
+        x += v->sub * sinf(2.0f * PI * v->psub);
+        v->psub = advance(v->psub, f * .5f / (float)m->rate);
+    }
+    if (v->drive > 0.0f) x = tanhf(v->drive * x) * v->dnorm;
     if (v->filtered) x = biquad_run(&v->flt, x);
     return x * env_step(v, t, m->rate);
 }
@@ -193,10 +237,10 @@ static void drum(Mds *m, int ch, int note, float vel)
 {
     vel *= DRUM_GAIN;
     switch (note) {
-    case 35: case 36:                                       /* bassorumpu */
-        drum_voice(m, ch, W_TRI, 220, 50, .08f, .25f, .9f * vel);
-        drum_voice(m, ch, W_SINE, 120, 45, .1f, .3f, .7f * vel);
-        drum_noise(m, ch, .015f, .5f * vel, F_LOW, 3000, .7f);
+    case 35: case 36:                                       /* bassorumpu: runko, isku, napsaus */
+        drum_voice(m, ch, W_SINE, 170, 42, .11f, .5f, 1.0f * vel);
+        drum_voice(m, ch, W_TRI, 400, 60, .025f, .08f, .6f * vel);
+        drum_noise(m, ch, .012f, .4f * vel, F_LOW, 4000, .7f);
         break;
     case 38: case 40:                                       /* virveli */
         drum_noise(m, ch, .18f, .7f * vel, F_HIGH, 900, .7f);
@@ -228,6 +272,52 @@ static void drum(Mds *m, int ch, int note, float vel)
     }
 }
 
+/* ---- arpeggio: kanavan soivat nuotit nousevassa järjestyksessä yhdellä äänellä ---- */
+static float note_hz(int n) { return 440.0f * powf(2.0f, (float)(n - 69) / 12.0f); }
+
+static MdsVoice *arp_voice(Mds *m, int ch)
+{
+    for (int i = 0; i < MDS_VOICES; i++)
+        if (m->v[i].active && m->v[i].arp && m->v[i].gate && m->v[i].ch == ch) return &m->v[i];
+    return 0;
+}
+
+static void arp_add(Mds *m, int ch, int note)
+{
+    int n = m->arp_n[ch], k = 0;
+    uint8_t *nt = m->arp_note[ch], *dn = m->arp_down[ch];
+    while (k < n && nt[k] < note) k++;
+    if (k < n && nt[k] == note) { dn[k] = 1; return; }
+    if (n >= MDS_ARP_NOTES) return;                        /* täynnä: ylimääräinen nuotti ohitetaan */
+    memmove(nt + k + 1, nt + k, (size_t)(n - k));
+    memmove(dn + k + 1, dn + k, (size_t)(n - k));
+    nt[k] = (uint8_t)note; dn[k] = 1;
+    m->arp_n[ch] = (uint8_t)(n + 1);
+}
+
+/* poistaa nuotit, joiden kosketin on ylhäällä; tyhjä lista vapauttaa äänen */
+static void arp_prune(Mds *m, int ch)
+{
+    int n = m->arp_n[ch], w = 0;
+    for (int k = 0; k < n; k++)
+        if (m->arp_down[ch][k]) {
+            m->arp_note[ch][w] = m->arp_note[ch][k];
+            m->arp_down[ch][w++] = 1;
+        }
+    m->arp_n[ch] = (uint8_t)w;
+    if (!w) {
+        MdsVoice *v = arp_voice(m, ch);
+        if (v) release(m, v);
+    }
+}
+
+static void arp_off(Mds *m, int ch, int note)
+{
+    for (int k = 0; k < m->arp_n[ch]; k++)
+        if (m->arp_note[ch][k] == note) m->arp_down[ch][k] = 0;
+    if (!m->pedal[ch]) arp_prune(m, ch);
+}
+
 /* ---- MIDI-tapahtumat ------------------------------------------------------- */
 static void note_on(Mds *m, int ch, int note, int velocity)
 {
@@ -235,6 +325,11 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     float vel = (float)velocity / 127.0f;
     if (in->wave == MUS_DRUMS) { drum(m, ch, note, vel * in->volume); return; }
     MdsVoice *v = 0;
+    if (in->arp > 0.0f) {                                   /* arpeggio: lisätään soivaan ääneen */
+        if (arp_voice(m, ch)) { arp_add(m, ch, note); return; }
+        m->arp_n[ch] = 0;
+        arp_add(m, ch, note);
+    }
     for (int i = 0; i < MDS_VOICES; i++)                    /* sama nuotti uudestaan: sama ääni */
         if (m->v[i].active && !m->v[i].perc && m->v[i].ch == ch && m->v[i].note == note)
             v = &m->v[i];
@@ -253,9 +348,23 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->note = (uint8_t)note;
     v->ch = (uint8_t)ch;
     v->len = UINT32_MAX;
-    int n = note + in->transpose;
-    v->fbase = 440.0f * powf(2.0f, (float)(n - 69) / 12.0f);
+    v->transpose = (int8_t)in->transpose;
+    v->fbase = note_hz(note + in->transpose);
     v->f0 = v->fbase;
+    if (in->arp > 0.0f) { v->arp = 1; v->arp_note = (uint8_t)note; }
+    else if (in->glide > 0.0f && m->last_f[ch] > 0.0f) {   /* liuku edellisestä nuotista */
+        v->glide = in->glide;
+        v->gl_oct = log2f(m->last_f[ch] / v->fbase);
+    }
+    m->last_f[ch] = v->fbase;
+    v->sub = in->sub;
+    if (in->drive > 0.0f) { v->drive = 1.0f + 9.0f * in->drive; v->dnorm = 1.0f / tanhf(v->drive); }
+    v->ring = in->ring;
+    if (in->sync >= 1.0f) {
+        v->sync = v->sync_r = in->sync;
+        v->sync_env = in->sync_env;
+        v->sync_dec = in->sync_decay;
+    }
     if (in->filter > MUS_FILTER_NONE && in->filter <= MUS_FILTER_BAND) {   /* soittimen suodatin */
         v->filtered = 1;
         v->ftype = in->filter;
@@ -286,6 +395,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
 
 static void note_off(Mds *m, int ch, int note)
 {
+    if (m->song->inst[ch].arp > 0.0f) { arp_off(m, ch, note); return; }
     for (int i = 0; i < MDS_VOICES; i++) {
         MdsVoice *v = &m->v[i];
         if (!v->active || v->perc || !v->gate || v->ch != ch || v->note != note) continue;
@@ -300,6 +410,7 @@ static void pedal_up(Mds *m, int ch)
     m->pedal[ch] = 0;
     for (int i = 0; i < MDS_VOICES; i++)
         if (m->v[i].active && m->v[i].ch == ch && m->v[i].held) release(m, &m->v[i]);
+    arp_prune(m, ch);
 }
 
 static void control(Mds *m, int ch, int cc, int val)
@@ -315,6 +426,7 @@ static void control(Mds *m, int ch, int cc, int val)
     case 120:                                   /* all sound off: heti hiljaa */
         for (int i = 0; i < MDS_VOICES; i++)
             if (m->v[i].active && m->v[i].ch == ch) m->v[i].active = 0;
+        m->arp_n[ch] = 0;
         break;
     case 121:                                   /* reset all controllers (myös pedaali) */
         m->vol[ch] = 100.0f / 127.0f; m->expr[ch] = 1; m->pan[ch] = 0; m->bend[ch] = 1;
@@ -323,10 +435,12 @@ static void control(Mds *m, int ch, int cc, int val)
     case 123:                                   /* all notes off: kuin nuotti pois, pedaali pitää */
         for (int i = 0; i < MDS_VOICES; i++) {
             MdsVoice *v = &m->v[i];
-            if (!v->active || v->perc || !v->gate || v->ch != ch) continue;
+            if (!v->active || v->perc || v->arp || !v->gate || v->ch != ch) continue;
             if (m->pedal[ch]) v->held = 1;
             else release(m, v);
         }
+        for (int k = 0; k < m->arp_n[ch]; k++) m->arp_down[ch][k] = 0;   /* arpeggio: koskettimet ylös */
+        if (!m->pedal[ch]) arp_prune(m, ch);    /* … pedaali pitää listan */
         break;
     default: break;
     }
@@ -356,6 +470,13 @@ void mds_play(Mds *m, const MusicSong *song)
         m->pan[c] = 0.0f;
         m->bend[c] = 1.0f;
         m->pedal[c] = 0;
+        m->last_f[c] = 0.0f;
+        m->arp_n[c] = 0;
+    }
+    memset(m->shelf, 0, sizeof m->shelf);
+    if (song->bass != 0.0f) {
+        lowshelf_set(&m->shelf[0], 100.0f, song->bass, m->rate);
+        m->shelf[1] = m->shelf[0];
     }
 }
 
@@ -414,7 +535,17 @@ void mds_sample(Mds *m, float *l, float *r)
         MdsVoice *v = &m->v[k];
         if (!v->active) continue;
         if (!v->perc) {
+            if (v->arp && v->gate && m->arp_n[v->ch]) {       /* arpeggio: vuorossa oleva nuotti */
+                int k = (int)((float)v->n / (float)m->rate * m->song->inst[v->ch].arp) % m->arp_n[v->ch];
+                int nt = m->arp_note[v->ch][k];
+                if (nt != v->arp_note) { v->arp_note = (uint8_t)nt; v->fbase = note_hz(nt + v->transpose); }
+            }
             v->f0 = v->fbase * m->bend[v->ch];
+            if (v->glide > 0.0f) {
+                float tg = (float)v->n / (float)m->rate;
+                if (tg < v->glide) v->f0 *= exp2f(v->gl_oct * (1.0f - tg / v->glide));
+                else v->glide = 0.0f;
+            }
             float t = (float)v->n / (float)m->rate;
             if (v->gate && v->sustain <= 0.0f && t >= v->attack + v->decay) { v->active = 0; continue; }
             if (!v->gate && (float)(v->n - v->rel_n) >= v->release * (float)m->rate) { v->active = 0; continue; }
@@ -423,6 +554,10 @@ void mds_sample(Mds *m, float *l, float *r)
         ml += x * v->gl;
         mr += x * v->gr;
         if (++v->n >= v->len) v->active = 0;
+    }
+    if (m->song->bass != 0.0f) {
+        ml = biquad_run(&m->shelf[0], ml);
+        mr = biquad_run(&m->shelf[1], mr);
     }
     float g = m->gain * m->song->volume;
     *l += ml * g;

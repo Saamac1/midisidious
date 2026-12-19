@@ -9,6 +9,11 @@ musiikkimoottoriksi.
 - **Sointi:** suodatin (ali-, yli- tai kaistanpäästö, resonanssi) omalla
   verhokäyrällään, voimakkuus- ja sävelkorkeusseurannalla; detune (kaksi
   hieman epävireistä oskillaattoria); eksponentiaaliset decay ja release.
+- **Alataajuudet:** sub-oskillaattori (sini oktaavia alempana), saturaatio
+  (`drive`), koko kappaleen bassokorostus (`[song] bass`) ja bassorumpu,
+  jossa on pitkä matala runko ja erillinen isku.
+- **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
+  (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
 - **Rummut** lasketaan kohinasta ja pudottavista sävelistä: bassorumpu,
   virveli, hi-hatit, symbaalit, ride, tomit ja taputus (GM-kanava 10).
 - **MIDI:** nuotit, voimakkuus (CC 7, 11), panorointi (CC 10), pitopedaali
@@ -59,11 +64,13 @@ soitinvaihdosta General MIDI -ryhmän mukaan (basso = kolmio, urut = kantti,
 jouset = saha …), kanava 10 on rummut. Useimmilla GM-ryhmillä on oletuksena
 alipäästösuodatin ja osalla detune (esim. jouset, urut, vasket, pad). MIDI-tiedoston viereen voi kirjoittaa
 INI-tiedoston, joka korvaa oletukset. Osio on MIDI-kanava 1–16, `[DEFAULT]`
-koskee kaikkia kanavia paitsi rumpukanavaa 10, `[song]` koko kappaletta:
+koskee kaikkia kanavia paitsi rumpukanavaa 10, `[song]` koko kappaletta
+(`volume` ja `bass`):
 
 ```ini
 [song]
 volume = 0.8
+bass = 4
 [DEFAULT]
 release = 0.15
 [1]
@@ -80,6 +87,20 @@ resonance = 2
 filter_env = 3
 filter_decay = 0.25
 detune = 12
+[3]
+wave = pulse25
+transpose = -12
+sub = 0.6
+drive = 0.4
+[4]
+wave = saw
+sync = 1.5
+sync_env = 2
+sync_decay = 0.25
+glide = 0.05
+[5]
+wave = pulse12
+arp = 25
 ```
 
 | Avain | Arvo |
@@ -99,6 +120,14 @@ detune = 12
 | `filter_env`, `filter_decay` | rajataajuus nuotin alussa oktaaveina (-8…8), laskee `cutoff`iin ajassa `filter_decay` (s) |
 | `filter_vel` | oktaaveja lisää täydellä voimakkuudella (0–4): kovaa soitettu on kirkkaampi |
 | `detune` | senttejä (0–100): kaksi oskillaattoria ±detune/2, leveämpi ääni (ei kohinalle) |
+| `sub` | 0–1: siniaalto oktaavia alempana |
+| `drive` | 0–1: tanh-saturaatio ennen suodatinta; tuo bassoon yläsäveliä, jotka kuuluvat pienistäkin kaiuttimista (GM-basso: 0,35) |
+| `ring` | rengasmodulaatio (0–16): ääni kerrotaan kanttiaallolla, jonka taajuus on ring × sävel; metallinen, kellomainen (0 = ei) |
+| `sync` | hard sync: 0 (ei) tai 1–16; oskillaattori soi sync × sävel ja nollautuu sävelen tahdissa: sävelkorkeus pysyy, sointi kiristyy |
+| `sync_env`, `sync_decay` | syncin suhde nuotin alussa oktaaveina (-4…4), laskee `sync`iin ajassa `sync_decay` (s): klassinen sync-pyyhkäisy |
+| `arp` | Hz (0–60): kanavan soivat nuotit (enintään 8) nousevassa järjestyksessä yhdellä äänellä; pitopedaali pitää nuotit mukana |
+| `glide` | s (0–5): uusi nuotti liukuu kanavan edellisestä nuotista |
+| `bass` (`[song]`) | dB (-12…12): koko kappaleen alataajuuksien korostus, low shelf 100 Hz |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.
 
