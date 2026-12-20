@@ -57,8 +57,9 @@ def write_mid(data, cfg=None):
     return f.name
 
 
-BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f"   # c_inst: jousiavaimet pois (oletus)
+BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f"   # c_inst: jousiavaimet pois (oletus)
 FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f, " + BOW_OFF   # FM pois ja jousiavaimet pois
+PIANO_FM = "1.0000f, 0.000f, 1.200f, 0.0800f, 0.000f, 0.000f, " + BOW_OFF  # oletuspiano: FM-vasaraisku
 TEMPO_120 = b"\xff\x51\x03\x07\xa1\x20"            # 500 000 us / neljännes
 TEMPO_60 = b"\xff\x51\x03\x0f\x42\x40"             # 1 000 000 us
 
@@ -114,8 +115,27 @@ class Mid2cTest(unittest.TestCase):
         self.assertGreater(bass["drive"], 0)
         self.assertEqual(song["insts"][2]["wave"], "saw")           # 48 = jouset
         self.assertEqual(song["insts"][9]["wave"], "drums")         # kanava 10
-        self.assertEqual(song["insts"][1]["wave"], "pulse25")       # ei soitinvaihtoa: piano
-        self.assertEqual(song["insts"][1]["pwm"], 0)                # piano: tasainen pulssi
+        self.assertEqual(song["insts"][1]["wave"], "saw")           # ei soitinvaihtoa: piano (vasaraverho)
+        self.assertGreater(song["insts"][1]["filter_env"], 0)
+        for p in (0, 25, 36, 56):                                     # SID + FM -hybridit: runko SID-aallolla
+            i = mid2c.default_instrument(p, 0)
+            self.assertNotEqual(i["wave"], "fm")
+            self.assertTrue(i["fm_env"] != 0 or i["fm_vel"] > 0)
+        for p in (1, 33, 68, 89):                                     # ei FM:ää, jossa se ei kuulu
+            i = mid2c.default_instrument(p, 0)
+            self.assertEqual((i["fm_index"], i["fm_env"], i["fm_vel"]), (0, 0, 0))
+        self.assertEqual(mid2c.default_instrument(4, 0)["wave"], "fm")         # puhdas FM säilyy
+        for p in (56, 57, 58, 60):                                    # orkesterivaski: saha, loiva resonanssi
+            i = mid2c.default_instrument(p, 0)
+            self.assertEqual(i["wave"], "saw")
+            self.assertLessEqual(i["resonance"], 1)
+            self.assertGreater(i["filter_expr"], 0)
+        self.assertEqual(mid2c.default_instrument(59, 0)["wave"], "pulse25")   # sordino
+        for p in (68, 69):                                            # oboe, englannintorvi: ei kapeaa surinaa
+            i = mid2c.default_instrument(p, 0)
+            self.assertEqual(i["wave"], "pulse25")
+            self.assertLessEqual(i["resonance"], 1)
+            self.assertGreater(i["filter_expr"], 0)
         lead = self.convert(midi([[(0, b"\xc0\x50"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
         self.assertEqual(lead["insts"][0]["wave"], "square")        # 80 = lead …
         self.assertGreater(lead["insts"][0]["pwm"], 0)              # … pulssinleveys vaihtelee
@@ -158,7 +178,7 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(song["insts"][1]["drive"], .3)             # 33 = sormibasso: saturaatio oletuksena
         self.assertEqual(song["insts"][2]["drive"], 0)
         self.assertIn("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f, MUS_KIT_STANDARD, "
-                      "0.000f, 5.00f, 1.000f, 0.500f, 0, %s}" % FM_OFF, mid2c.c_inst(i))
+                      "0.000f, 5.00f, 1.000f, 0.500f, 0, %s}" % PIANO_FM, mid2c.c_inst(i))
         out = write_tmp("", ".c")
         self.paths.append(out)
         mid2c.write_c([song], out)
@@ -255,8 +275,8 @@ class Mid2cTest(unittest.TestCase):
                                           (60, "MEV_OFF", 1, 62, 0),       # 60 osuu ruutuun
                                           (70, "MEV_OFF", 2, 64, 0)])
         self.assertEqual(song["length"], 70)
-        self.assertTrue(mid2c.c_inst(song["insts"][2]).endswith(", 1, %s}" % FM_OFF))  # frame_off
-        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 0, %s}" % FM_OFF))
+        self.assertTrue(mid2c.c_inst(song["insts"][2]).endswith(", 1, %s}" % PIANO_FM))  # frame_off
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 0, %s}" % PIANO_FM))
         out = write_tmp("", ".c")
         self.paths.append(out)
         mid2c.write_c([song], out)
@@ -291,7 +311,7 @@ class Mid2cTest(unittest.TestCase):
         cfg = ("[1]\nfilter_expr = 2\nvel_attack = 1.5\nvibrato_delay = 0.4\nvibrato_var = 0.6\n"
                "vibrato_tone = 0.5\n")
         insts = self.convert(data, cfg)["insts"]
-        self.assertTrue(mid2c.c_inst(insts[0]).endswith(", 2.000f, 1.500f, 0.400f, 0.600f, 0.500f, 0.00f, 0.050f}"))
+        self.assertTrue(mid2c.c_inst(insts[0]).endswith(", 2.000f, 1.500f, 0.400f, 0.600f, 0.500f, 0.00f, 0.050f, 0.00f, 0.000f}"))
         self.assertTrue(mid2c.c_inst(insts[1]).endswith(", %s}" % BOW_OFF))   # oletus: pois
         for p in (40, 41, 42, 43, 44, 48, 49, 110):                         # jousisoittimet elävät (110 fiddle)
             with self.subTest(program=p):
@@ -301,10 +321,12 @@ class Mid2cTest(unittest.TestCase):
                 self.assertGreater(i["vibrato_delay"], 0)
                 self.assertGreater(i["vibrato_tone"], 0)
                 self.assertGreater(i["scoop"], 0)
+                self.assertGreater(i["drift"], 0)
+                self.assertGreater(i["spread"], 0)
         for p in (45, 46, 47, 50, 0):                                       # näppäillyt ja muut ennallaan
             with self.subTest(program=p):
                 i = mid2c.default_instrument(p, 0)
-                self.assertEqual([i[k] for k in mid2c.BOW_KEYS], [0, 0, 0, 0, 0, 0, .05])
+                self.assertEqual([i[k] for k in mid2c.BOW_KEYS], [0, 0, 0, 0, 0, 0, .05, 0, 0])
 
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
@@ -350,6 +372,8 @@ class Mid2cTest(unittest.TestCase):
                          ("[2]\nvibrato_delay = -1\n", r"vibrato_delay = -1 ei ole välillä"),
                          ("[2]\nvibrato_var = 2\n", r"vibrato_var = 2 ei ole välillä"),
                          ("[2]\nscoop = 200\n", r"scoop = 200 ei ole välillä"),
+                         ("[2]\ndrift = 60\n", r"drift = 60 ei ole välillä"),
+                         ("[2]\nspread = 2\n", r"spread = 2 ei ole välillä"),
                          ("[2]\nbow_noise = 0.5\n", r"\[2\] tuntematon asetus bow_noise"),
                          ("[song]\nvel_attack = 1\n", r"\[song\] tuntematon asetus vel_attack")]:
             with self.subTest(cfg=cfg):

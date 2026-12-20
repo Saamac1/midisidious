@@ -81,6 +81,8 @@ typedef struct {
     float   vibrato_var;       /* 0..1: vibraton nopeus, syvyys ja vaihe vaihtelevat nuoteittain */
     float   vibrato_tone;      /* oktaaveja: vibrato heiluttaa myös rajataajuutta (kopan resonanssit) */
     float   scoop, scoop_time; /* senttejä: sävel alkaa alakanttiin ja nousee paikalleen tässä ajassa (s) */
+    float   drift;             /* senttejä: vire vaeltaa hitaasti ja satunnaisesti (jousiryhmä) */
+    float   spread;            /* 0..1: nuottikohtainen satunnainen stereosijainti panoroinnin ympärillä */
 } MusicInstrument;
 
 typedef struct {
@@ -142,6 +144,8 @@ typedef struct {
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
     float    scoop_oct, scoop_t;             /* jousen isku: alkuvire (okt) ja nousun kesto (s) */
+    float    dr_cents, dr_rate, dr_a, dr_b, dr_mul;   /* vireen vaellus: laajuus, nopeus, pisteet, kerroin */
+    int32_t  dr_k;                           /* vaelluksen nykyinen jakso */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;

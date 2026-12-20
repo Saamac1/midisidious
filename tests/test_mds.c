@@ -1070,6 +1070,43 @@ static void test_bow_attack(void)
     CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
 }
 
+static double lr_balance(const float *st, int from, int to)      /* oikea / vasen rms */
+{
+    double l = 0, r = 0;
+    for (int i = from; i < to; i++) { l += (double)st[2 * i] * st[2 * i]; r += (double)st[2 * i + 1] * st[2 * i + 1]; }
+    return sqrt(r / l);
+}
+
+static void test_section(void)
+{
+    static const MusicEvent A4[] = { { 0, MEV_ON, 0, 69, 127 }, { 950, MEV_OFF, 0, 69, 0 },
+                                     { 2000, MEV_CC, 0, 7, 127 } };
+    /* vireen vaellus: sävel erkanee suorasta, mutta pysyy ±drift-senttien sisällä; toistuu samana */
+    MusicInstrument still = plain(MUS_SINE), in = still;
+    play_bowed(&still, A4, 3, abuf);
+    in.drift = 40;
+    play_bowed(&in, A4, 3, fbuf);
+    CHECK(diff_rms(abuf, fbuf, 30870, 39690) > .3 * win_rms(abuf, 30870, 39690));
+    double z = zc_window(fbuf, 8820, 39690, 44100);
+    CHECK(z > 428 && z < 452);                                     /* 40 senttiä ≈ ±10 Hz */
+    CHECK(all_finite(fbuf, 44100));
+    play_bowed(&in, A4, 3, abuf);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
+
+    /* stereohajonta: peräkkäiset nuotit eri kohtiin; ilman hajontaa keskellä */
+    static const MusicEvent TWO[] = { { 0, MEV_ON, 0, 69, 127 }, { 400, MEV_OFF, 0, 69, 0 },
+                                      { 500, MEV_ON, 0, 69, 127 }, { 900, MEV_OFF, 0, 69, 0 },
+                                      { 2000, MEV_CC, 0, 7, 127 } };
+    in = still;
+    play_bowed(&in, TWO, 5, abuf);
+    CHECK(fabs(lr_balance(abuf, 441, 13230) - 1) < 1e-6 && fabs(lr_balance(abuf, 22491, 35280) - 1) < 1e-6);
+    in.spread = 1;
+    play_bowed(&in, TWO, 5, abuf);
+    double b1 = lr_balance(abuf, 441, 13230), b2 = lr_balance(abuf, 22491, 35280);
+    CHECK(fabs(b1 - b2) > .05);
+    CHECK(fabs(b1 - 1) > .01 || fabs(b2 - 1) > .01);
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -1152,6 +1189,7 @@ int main(void)
     test_fm();
     test_bowed();
     test_bow_attack();
+    test_section();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

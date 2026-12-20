@@ -66,6 +66,8 @@ KAPPALE.mid.himmeli.cfg (INI):
     vibrato_tone = 0.4     # oktaaveja: vibrato heiluttaa myös sävyä (kopan resonanssit)
     scoop = 15             # senttejä: sävel alkaa alakanttiin ja nousee paikalleen …
     scoop_time = 0.05      # … tässä ajassa (s)
+    drift = 4              # senttejä: vire vaeltaa hitaasti (jousiryhmä)
+    spread = 0.5           # 0–1: nuotit leviävät stereokuvaan panoroinnin ympärille
 
 [song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz);
 reverb = 0.25 kytkee master-kaiun (room = tilan koko, damping = diskantin vaimeneminen, 0–1).
@@ -116,7 +118,8 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "frame": (0, 1), "fm_ratio": (.0625, 32), "fm_index": (0, 20), "fm_env": (-20, 20),
               "fm_decay": (0, 10), "fm_vel": (0, 10), "fm_feedback": (0, 1),
               "filter_expr": (0, 4), "vel_attack": (0, 4), "vibrato_delay": (0, 5), "vibrato_var": (0, 1),
-              "vibrato_tone": (0, 4), "scoop": (0, 100), "scoop_time": (0, 1)}
+              "vibrato_tone": (0, 4), "scoop": (0, 100), "scoop_time": (0, 1),
+              "drift": (0, 50), "spread": (0, 1)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -132,7 +135,7 @@ EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1, "frame": 1}
 FM_KEYS = ("fm_ratio", "fm_index", "fm_env", "fm_decay", "fm_vel", "fm_feedback")
 FM_DEFAULT = dict(zip(FM_KEYS, (1, 0, 0, .5, 0, 0)))
 BOW_KEYS = ("filter_expr", "vel_attack", "vibrato_delay", "vibrato_var", "vibrato_tone",
-            "scoop", "scoop_time")
+            "scoop", "scoop_time", "drift", "spread")
 BOW_DEFAULT = {**dict.fromkeys(BOW_KEYS, 0), "scoop_time": .05}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
@@ -152,6 +155,12 @@ def _t(**kw):
 
 
 PLUCK = _t(attack=.002, sustain=0, vibrato=0, detune=0)
+# orkesterin kaksoisruoko: leveä pulssi, hiljainen PWM ja ilmaisu kapean SID-surinan sijaan
+REED = _t(wave="pulse25", pwm=.05, pwm_rate=.5, vibrato=8, filter_key=.5,
+          filter_expr=2, vel_attack=2, vibrato_delay=.3, vibrato_var=.6)
+# orkesterivaski: saha, loiva resonanssi ja maltillinen "bwaap"; ilmaisu ja voimakkuus avaavat
+BRASS = _t(wave="saw", resonance=.8, detune=2, filter_env=.8, filter_decay=.3, filter_vel=1,
+           filter_expr=1.5, vel_attack=1.5, vibrato_delay=.4, vibrato_var=.5)
 # jousisoittimet: ilmaisu ja voimakkuus kirkastavat, vibrato elää nuoteittain
 BOWED = _t(filter_expr=2.5, vel_attack=3, vibrato_var=.8)
 
@@ -164,6 +173,8 @@ def _soft(cutoff, key=0.0):
 
 GM_PROGRAM = {
     # piano
+    0: _t(wave="saw", detune=3, filter="low", cutoff=1200, resonance=.707,       # flyygeli: vasaran isku
+          filter_key=.5, filter_env=1.5, filter_decay=.4, filter_vel=1, volume=1.4),  # kirkas, tummuu
     1: _t(cutoff=3500),                                                          # kirkas piano
     2: _t(detune=6),                                                             # sähköflyygeli
     3: _t(detune=25),                                                            # honky-tonk
@@ -225,21 +236,22 @@ GM_PROGRAM = {
            fm_feedback=.2, fm_vel=1.3, sub=.3, glide=.03, volume=1.3),
     # jouset
     40: _t(**BOWED, vibrato=14, cutoff=2500, vibrato_delay=.45, vibrato_tone=.7,  # viulu
-          scoop=15),
+          scoop=15, drift=3, spread=.15),
     41: _t(**BOWED, cutoff=2000, vibrato_delay=.5, vibrato_tone=.6,               # alttoviulu
-          scoop=12),
+          scoop=12, drift=3, spread=.15),
     42: _t(**BOWED, cutoff=1500, sub=.2, vibrato_delay=.55, vibrato_tone=.55,     # sello
-          scoop=10),
+          scoop=10, drift=3, spread=.15),
     43: _t(**BOWED, cutoff=900, sub=.4, drive=.2, vibrato_delay=.65, vibrato_tone=.35,   # kontrabasso
-          scoop=8),
+          scoop=8, drift=3, spread=.15),
     44: _t(**BOWED, tremolo=.6, tremolo_rate=9, vibrato_delay=.45, vibrato_tone=.35,   # tremolojouset
-          scoop=6),
+          scoop=6, drift=4, spread=.4),
     45: _t(**PLUCK, decay=.3, release=.1, filter_env=1.5, filter_decay=.15),     # pizzicato
     46: _t(**PLUCK, wave="triangle", decay=1.2, release=.3, filter="none"),      # harppu
     47: _t(**PLUCK, wave="triangle", decay=.8, release=.3, filter="none", sub=.3),   # patarummut
     # yhtyeet ja kuorot
-    48: _t(**BOWED, vibrato_delay=.65, vibrato_tone=.45, scoop=6),                        # jousisto
-    49: _t(**BOWED, attack=.25, vibrato_delay=.65, vibrato_tone=.45, scoop=6),            # hidas jousisto
+    48: _t(**BOWED, vibrato_delay=.65, vibrato_tone=.45, scoop=6, drift=5, spread=.6),                        # jousisto
+    49: _t(**BOWED, attack=.25, vibrato_delay=.65, vibrato_tone=.45, scoop=6,
+           drift=5, spread=.6),            # hidas jousisto
     50: _t(detune=16, cutoff=2500, filter_env=1, filter_decay=.5),               # syntikkajouset 1
     51: _t(wave="pulse25", pwm=.2, pwm_rate=.6, detune=10),                      # syntikkajouset 2
     52: _t(wave="pulse25", pwm=.25, pwm_rate=.4, attack=.15, cutoff=1200,        # kuoro aa
@@ -249,11 +261,12 @@ GM_PROGRAM = {
     55: _t(wave="saw", attack=.002, decay=.4, sustain=0, release=.2, sync=2,     # orkesteri-isku
            sync_env=2, sync_decay=.15, drive=.5, sub=.4, detune=15),
     # vasket
-    56: _t(cutoff=1500),                                                         # trumpetti
-    57: _t(cutoff=900, sub=.3),                                                  # pasuuna
-    58: _t(cutoff=500, sub=.5, drive=.3),                                        # tuuba
-    59: _t(wave="pulse12", cutoff=1200, resonance=3, filter_env=.5),             # sordinotrumpetti
-    60: _t(cutoff=600, resonance=.8, filter_env=.8, attack=.05),                 # käyrätorvi
+    56: _t(**BRASS, cutoff=1300, volume=1.15),                                   # trumpetti
+    57: _t(**BRASS, cutoff=800, sub=.2, volume=1.07),                            # pasuuna
+    58: _t(**BRASS, cutoff=450, sub=.4, drive=.15, volume=.74),                  # tuuba
+    59: _t(**dict(BRASS, wave="pulse25", resonance=1.5, filter_env=.5),          # sordinotrumpetti
+           cutoff=1200, volume=.7),
+    60: _t(**dict(BRASS, filter_env=.6), cutoff=550, attack=.05, volume=1.03),   # käyrätorvi
     61: _t(wave="fm", **_soft(2500, .5), detune=12, fm_index=1.7, fm_env=-1.3,  # vaskisektio (FM)
            fm_decay=.08, fm_feedback=.25, fm_vel=1),
     62: _t(wave="saw", detune=10, cutoff=700, resonance=2, filter_env=3,         # syntikkavaski 1
@@ -265,8 +278,8 @@ GM_PROGRAM = {
     65: _t(pwm=.08, pwm_rate=.6, vibrato=10, cutoff=2000),                       # alttosaksofoni
     66: _t(pwm=.08, pwm_rate=.6, vibrato=10, cutoff=1500),                       # tenorisaksofoni
     67: _t(pwm=.08, pwm_rate=.6, vibrato=8, cutoff=1000, sub=.3),                # baritonisaksofoni
-    68: _t(wave="pulse12", cutoff=3000, resonance=1.5, vibrato=8),               # oboe
-    69: _t(wave="pulse12", cutoff=2000, vibrato=8),                              # englannintorvi
+    68: _t(**REED, cutoff=2200, resonance=.9),                                   # oboe
+    69: _t(**REED, cutoff=1500, resonance=.8),                                   # englannintorvi
     70: _t(cutoff=900, sub=.3),                                                  # fagotti
     71: _t(wave="square", cutoff=1800, vibrato=0),                               # klarinetti: parittomat
     # huilut
@@ -314,7 +327,8 @@ GM_PROGRAM = {
     108: _t(wave="sine", ring=3, ring_mix=.25, decay=.4, sustain=0),             # kalimba
     109: _t(wave="pulse12", decay=.1, sustain=.9, detune=10, sub=.3),            # säkkipilli
     110: _t(**BOWED, wave="saw", attack=.05, decay=.2, sustain=.7, vibrato=16,   # fiddle (jousi)
-            filter="low", cutoff=2500, detune=6, vibrato_delay=.45, vibrato_tone=.7, scoop=15),
+            filter="low", cutoff=2500, detune=6, vibrato_delay=.45, vibrato_tone=.7, scoop=15,
+            drift=3, spread=.15),
     111: _t(wave="pulse12", decay=.2, sustain=.7, vibrato=14, filter="low", cutoff=3000),       # shanai
     # lyömäsoittimet
     112: _t(wave="fm", fm_ratio=5.4, fm_index=1, fm_env=1.3, fm_decay=.4, decay=.6,  # kulkuset
@@ -333,6 +347,30 @@ GM_PROGRAM = {
     124: _t(wave="square", ring=1.25, sustain=1, decay=0),                       # puhelin
     125: _t(sustain=1, decay=0, tremolo=.8, tremolo_rate=12),                    # helikopteri
 }
+
+# SID + FM -hybridit: runko SID-aallolla, isku tai liike FM:llä (modulaattori siirtää aallon vaihetta).
+# Kokonaislukusuhteet pitävät sävelen harmonisena; FM on lyhyt verho tai voimakkuuden mukana kasvava.
+HAMMER = _t(fm_ratio=1, fm_env=1.2, fm_decay=.08)                  # vasaran isku
+PLUCK_FM = _t(fm_ratio=2, fm_env=1.2, fm_decay=.05)                 # näppäyksen napsu
+BASS_FM = _t(fm_ratio=1, fm_env=3, fm_decay=.05)                    # tukeva napsu
+BRASS_FM = _t(fm_vel=.8, fm_env=-.5, fm_decay=.15)                  # aukeaa iskussa, kova nuotti räikkää
+# Vain soittimet, joissa FM kuuluu (isku kirkastuu yli 5 %); ruoko, saksofonit, useimmat leadit, padit ja
+# resonoivat SID-bassot jätetty pois: niiden suodatin karsii FM:n yläsävelet.
+GM_HYBRID = {
+    0: HAMMER,                                                      # flyygeli
+    6: dict(PLUCK_FM, fm_ratio=3),                                  # cembalo
+    7: dict(PLUCK_FM, fm_env=2, fm_decay=.04),                      # clavinet
+    **{p: PLUCK_FM for p in (24, 26)},                              # nailon, jazz
+    25: dict(PLUCK_FM, fm_ratio=3),                                 # teräskielinen
+    28: dict(PLUCK_FM, fm_decay=.03),                               # vaimennettu
+    46: dict(PLUCK_FM, fm_env=.6),                                  # harppu
+    **{p: BASS_FM for p in (32, 35)},                               # kontrabasso (jazz), nauhaton
+    **{p: dict(BASS_FM, fm_ratio=3, fm_env=3, fm_decay=.03) for p in (36, 37)},   # slap
+    **{p: BRASS_FM for p in (56, 57, 60)},                          # trumpetti, pasuuna, käyrätorvi
+    84: _t(fm_vel=1.5, fm_feedback=.15, fm_env=1.5, fm_decay=.1),   # charang
+}
+for _p, _kw in GM_HYBRID.items():
+    GM_PROGRAM[_p] = {**GM_PROGRAM.get(_p, {}), **_kw}
 
 # General MIDI -ryhmä (soitin // 8) -> chiptune-ääni
 GM_FAMILY = [
@@ -664,7 +702,7 @@ def c_inst(i):
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
-            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff}") % (
+            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],

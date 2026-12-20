@@ -20,7 +20,8 @@ musiikkimoottoriksi.
 - **Elävät jouset:** ilmaisu (CC 11) avaa ja sulkee suodatinta jatkuvasti,
   hiljainen nuotti alkaa hitaammin, vibrato alkaa viiveellä, vaihtelee
   nuoteittain ja heiluttaa myös sävyä; jousen isku: sävel nousee paikalleen
-  alakanttiin alkaen. Toimii millä tahansa soittimella.
+  alakanttiin alkaen; jousiryhmä: vire vaeltaa hitaasti ja nuotit leviävät
+  stereokuvaan. Toimii millä tahansa soittimella.
 - **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
   (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
 - **Ruututila** (`[song] frame_rate = 50`): vibrato, PWM, tremolo, arpeggio,
@@ -98,6 +99,16 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
 -pankista, jonka jokainen soitin on tehty SID-tyyliin (`GM_FAMILY`,
 `GM_TONE` ja `GM_PROGRAM` tiedostossa `tools/mid2c.py`):
 
+- orkesterisoittimet pehmeämmin: flyygeli sahalla ja vasaraverholla (isku kirkas,
+  sointi tummuu, kova lyönti kirkkaampi); oboe ja englannintorvi leveällä pulssilla,
+  hiljaisella PWM:llä ja ilmaisulla; vaskipuhaltimet (trumpetti, pasuuna, tuuba,
+  käyrätorvi) sahalla, loivalla resonanssilla ja maltillisella "bwaap"-iskulla,
+  sordinotrumpetti leveällä pulssilla
+- SID + FM -hybridit (`GM_HYBRID`): runko SID-aallolla, FM moduloi sen vaihetta.
+  Vain siellä, missä FM kuuluu: flyygeli, cembalo, clavinet, kitarat ja harppu
+  saavat lyhyen FM-iskun (vasara, näppäys), bassot ja slapit napsun,
+  trumpetti, pasuuna ja käyrätorvi voimakkuuden mukana kasvavan räikän,
+  charang-lead takaisinkytketyn FM-iskun
 - FM: sähköpianot (Rhodes, FM-piano), celesta, kellopeli, vibrafoni, marimba,
   putkikellot, kristalli ja kulkuset, FM-basso (syntikkabasso 2) ja vaskisektio
   (indeksi nousee attackin mukana)
@@ -110,7 +121,8 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
   kanttina (parittomat yläsävelet)
 - leadit: saha-lead syncillä, kvintti-lead rengasmodulaatiolla
 - jouset ja jousiyhtyeet: ilmaisu ja voimakkuus kirkastavat, vibrato voimistuu
-  viiveellä ja elää nuoteittain, isku nousee paikalleen; tremolojouset tremololla; pizzicato, harppu ja patarummut
+  viiveellä ja elää nuoteittain, isku nousee paikalleen, vire vaeltaa ja
+  yhtyeet leviävät leveälle; Kuoleman viulu (fiddle) samoin; tremolojouset tremololla; pizzicato, harppu ja patarummut
   näppäiltyinä tai lyötyinä, vaikka GM laskee ne jousiin
 - särökitarat saturaatiolla, cembalo ja clavinet kapealla pulssilla
 
@@ -234,6 +246,8 @@ kit = orchestra
 | `vibrato_delay` | s (0–5): vibrato alkaa nollasta ja voimistuu täyteen tässä ajassa |
 | `vibrato_var` | 0–1: vibraton nopeus (±15 %), syvyys (±30 %) ja vaihe vaihtelevat nuoteittain; renderöinti toistuu silti samana |
 | `vibrato_tone` | 0–4 oktaavia: vibrato heiluttaa myös rajataajuutta (kuin viulun kopan resonanssit); vaatii suodattimen |
+| `drift` | senttejä (0–50): vire vaeltaa hitaasti ja satunnaisesti (0,6–1,4 Hz) nuoteittain, kuten jousiryhmän soittajien vireet |
+| `spread` | 0–1: jokainen nuotti saa satunnaisen stereosijainnin panoroinnin ±spread ympäriltä: ryhmä levittyy |
 | `scoop`, `scoop_time` | senttejä (0–100): sävel alkaa alakanttiin ja nousee paikalleen ajassa `scoop_time` (0–1 s, oletus 0,05) |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.

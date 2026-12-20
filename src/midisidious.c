@@ -154,6 +154,20 @@ static void filter_update(Mds *m, MdsVoice *v, float t)
     biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
+/* vireen vaellus: satunnaisten pisteiden välillä pehmeästi (smoothstep), uusi piste joka jaksolla */
+static void drift_update(Mds *m, MdsVoice *v, float t)
+{
+    float u = t * v->dr_rate;
+    int32_t k = (int32_t)u;
+    if (k != v->dr_k) {
+        v->dr_k = k;
+        v->dr_a = v->dr_b;
+        v->dr_b = v->dr_cents * (2.0f * rnd(m) - 1.0f);
+    }
+    u -= (float)k;
+    v->dr_mul = exp2f((v->dr_a + (v->dr_b - v->dr_a) * u * u * (3.0f - 2.0f * u)) / 1200.0f);
+}
+
 /* FM-indeksi: perusindeksi + verho, rajattuna Carsonin säännöllä (ei sivuääniä Nyquistin yli) */
 static void fm_update(MdsVoice *v, float t)
 {
@@ -196,8 +210,10 @@ static float voice_sample(Mds *m, MdsVoice *v)
         }
         if (v->ftype) filter_update(m, v, mt);
         if (v->fm) fm_update(v, mt);
+        if (v->dr_cents > 0.0f) drift_update(m, v, mt);
     }
     float f = v->f0;
+    if (v->dr_cents > 0.0f) f *= v->dr_mul;     /* vireen vaellus */
     if (v->scoop_oct != 0.0f && mt < v->scoop_t) {   /* jousen isku: alakanttiin, nousee paikalleen */
         float r = 1.0f - mt / v->scoop_t;
         f *= exp2f(v->scoop_oct * r * r);
@@ -532,7 +548,15 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->det = powf(2.0f, in->detune / 2400.0f);
         v->ph2 = rnd(m);
     }
+    if (in->drift > 0.0f && in->wave != MUS_NOISE) {
+        v->dr_cents = in->drift;
+        v->dr_rate = .6f + .8f * rnd(m);                     /* 0,6–1,4 Hz: hidas vaellus */
+        v->dr_a = in->drift * (2.0f * rnd(m) - 1.0f);
+        v->dr_b = in->drift * (2.0f * rnd(m) - 1.0f);
+        drift_update(m, v, 0.0f);
+    }
     float pan = in->pan + m->pan[ch];
+    if (in->spread > 0.0f) pan += in->spread * (2.0f * rnd(m) - 1.0f);   /* ryhmä levittyy */
     if (pan < -1.0f) pan = -1.0f;
     if (pan > 1.0f) pan = 1.0f;
     float x = (pan + 1.0f) * .5f;
