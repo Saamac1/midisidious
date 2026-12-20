@@ -68,6 +68,21 @@ MIDIn vierestä, `KAPPALE.mid.himmeli.cfg`):
 
 Tarvitaan C99-kääntäjä ja Python 3 (vain vakiokirjasto).
 
+Samanaikaisia ääniä on 40 (`MDS_VOICES`, muutettavissa käännöksessä:
+`-DMDS_VOICES=64`). Kun äänet loppuvat, varastetaan ensin hiljaisin jo
+irrotettu nuotti, jolloin katkaisu osuu häivytyksen loppuun eikä napsahda.
+Saman nuotin uusinta samalla kanavalla häivyttää edellisen äänen 5 ms:ssa ja
+aloittaa uuden omaan ääneensä. Soittimen tai rumpusetin voi mykistää
+asetuksella `volume = 0`.
+
+Rummut: setin osilla on omat paikkansa stereokuvassa kanavan panoroinnin
+ympärillä (hi-hat vasemmalla, ride ja konserttisymbaalit oikealla, tomit ja
+patarummut sävelkorkeuden mukaan). Patarummussa on kalvon viisi osasäveltä
+(1 : 1,5 : 1,74 : 2 : 2,25), iskussa painuva sävel ja huopakapulan tömähdys;
+kova lyönti kirkastaa. Symbaaleissa on metallin resonanssit, konserttivirvelissä
+jouset ja kalvon kaksi muotoa. Pärinässä uusi lyönti nousee soivasta tasosta
+(ei napsua).
+
 ## Käyttö omassa ohjelmassa
 
 1. Muunna kappaleet: `python3 tools/mid2c.py -o music_data.c kappaleet/*.mid`

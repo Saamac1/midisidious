@@ -644,7 +644,7 @@ static void test_programs_and_kits(void)
             render(&mds, abuf, 441);
             if (mds_voices(&mds) > mx) mx = mds_voices(&mds);
         }
-        CHECK(mx <= (k ? 2 : 4));
+        CHECK(mx <= (k ? 4 : 6));                    /* symbaalin 4 osaa, patarummun 5 osasäveltä + isku */
         Stats st = render_stats(&mds, .1f);
         CHECK(st.finite && st.rms > 1e-4);           /* pärinä soi yhä pärinän jälkeen */
     }
@@ -660,7 +660,7 @@ static void test_programs_and_kits(void)
         mds_init(&mds, 44100, 1);
         mds_play(&mds, &song);
         render(&mds, abuf, 441 * 2);
-        CHECK_INT(mds_voices(&mds), k ? 3 : 2);
+        CHECK_INT(mds_voices(&mds), k ? 5 : 3);
         render(&mds, abuf, 44100);
         render(&mds, abuf, 22050);                   /* 1,0–1,5 s */
         cy[k] = win_rms(abuf, 0, 22050);
@@ -1077,6 +1077,76 @@ static double lr_balance(const float *st, int from, int to)      /* oikea / vase
     return sqrt(r / l);
 }
 
+static double max_d2(const float *st, int from, int to)          /* suurin toinen erotus: napsu */
+{
+    double mx = 0;
+    for (int i = from + 1; i < to - 1; i++) {
+        double d = fabs(st[2 * i + 2] - 2 * st[2 * i] + st[2 * i - 2]);
+        if (d > mx) mx = d;
+    }
+    return mx;
+}
+
+static void test_retrigger(void)
+{
+    /* sama nuotti heti edellisen perään (release vielä soi): vanha häivytetään, ei hyppyä nollaan */
+    static const MusicEvent REP[] = { { 0, MEV_ON, 0, 69, 127 }, { 500, MEV_OFF, 0, 69, 0 },
+                                      { 505, MEV_ON, 0, 69, 127 }, { 600, MEV_OFF, 0, 69, 0 },
+                                      { 2000, MEV_CC, 0, 7, 127 } };
+    MusicInstrument in = plain(MUS_SINE);
+    in.attack = .002f; in.release = .3f;
+    play_bowed(&in, REP, 5, abuf);
+    double peak = win_peak(abuf, 4410, 22000);                    /* vanha tapa: hyppy ≈ koko amplitudi */
+    CHECK(max_d2(abuf, 22000, 22700) < .03 * peak);
+    CHECK(all_finite(abuf, 44100));
+    CHECK(win_rms(abuf, 22500, 26000) > .5 * win_rms(abuf, 8820, 13230));    /* uusi nuotti soi */
+    CHECK(win_rms(abuf, 44100 - 4410, 44100) < 1e-3);                        /* ja päättyy */
+}
+
+static void test_drum_quality(void)
+{
+    MusicSong song = test_song();
+    song.inst[9].kit = MUS_KIT_ORCHESTRA;
+    /* setin osilla on paikkansa: konserttisymbaalit oikealla, matala patarumpu vasemmalla */
+    static const MusicEvent CY[] = { { 0, MEV_ON, 9, 57, 100 } }, TI[] = { { 0, MEV_ON, 9, 41, 100 } };
+    song.ev = CY; song.count = 1;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 22050);
+    CHECK(lr_balance(abuf, 0, 22050) > 1.2);
+    song.ev = TI;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 22050);
+    CHECK(lr_balance(abuf, 0, 22050) < .85);
+
+    /* kova lyönti on kirkkaampi kuin hiljainen (tason lisäksi) */
+    double zc[2];
+    for (int k = 0; k < 2; k++) {
+        static MusicEvent ONE[1];
+        ONE[0] = (MusicEvent){ 0, MEV_ON, 9, 43, (uint8_t)(k ? 127 : 40) };
+        song.ev = ONE; song.count = 1;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &song);
+        render(&mds, abuf, 22050);
+        double e = 0, d = 0;
+        for (int i = 1; i < 4410; i++) { e += abuf[2 * i] * abuf[2 * i]; d += (abuf[2 * i] - abuf[2 * i - 2]) * (abuf[2 * i] - abuf[2 * i - 2]); }
+        zc[k] = sqrt(d / e);
+    }
+    CHECK(zc[1] > 1.1 * zc[0]);
+
+    /* pärinä: uudelleenlyönti nousee soivasta tasosta, ei hyppää (ennen: taso hyppäsi huippuun) */
+    static MusicEvent ROLL[30];
+    for (int i = 0; i < 30; i++) ROLL[i] = (MusicEvent){ (uint32_t)(i * 30), MEV_ON, 9, 43, (uint8_t)(60 + i * 2) };
+    song.ev = ROLL; song.count = 30;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    double peak = win_peak(abuf, 0, 44100);
+    CHECK(max_d2(abuf, 1400, 39000) < .05 * peak);
+    CHECK(all_finite(abuf, 44100));
+}
+
 static void test_section(void)
 {
     static const MusicEvent A4[] = { { 0, MEV_ON, 0, 69, 127 }, { 950, MEV_OFF, 0, 69, 0 },
@@ -1137,6 +1207,42 @@ static void test_stop_and_voices(void)
     CHECK(st.finite);
     CHECK_INT(mds_voices(&mds), MDS_VOICES);
 
+    /* täynnä: varastetaan hiljaisin häivytys (ei vanhinta): nuotti 30 alkoi ensin mutta irrotettiin
+       viimeisenä (vielä kova), nuotti 31 irrotettiin aiemmin (jo hiljainen) */
+    static MusicEvent FULL[MDS_VOICES + 3];
+    for (int i = 0; i < MDS_VOICES; i++) { FULL[i].ms = (uint32_t)i; FULL[i].type = MEV_ON; FULL[i].ch = 0; FULL[i].a = (uint8_t)(30 + i); FULL[i].b = 100; }
+    FULL[MDS_VOICES] = (MusicEvent){ 100, MEV_OFF, 0, 31, 0 };
+    FULL[MDS_VOICES + 1] = (MusicEvent){ 250, MEV_OFF, 0, 30, 0 };
+    FULL[MDS_VOICES + 2] = (MusicEvent){ 255, MEV_ON, 0, 100, 100 };
+    song.ev = FULL; song.count = MDS_VOICES + 3;
+    song.inst[0].release = 1.0f;                     /* häivytykset soivat vielä varastettaessa */
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render_stats(&mds, .3f);
+    int has30 = 0, has31 = 0;
+    for (int i = 0; i < MDS_VOICES; i++) {
+        if (mds.v[i].active && mds.v[i].note == 30) has30 = 1;
+        if (mds.v[i].active && mds.v[i].note == 31) has31 = 1;
+    }
+    CHECK(has30 && !has31);
+
+    /* mykistetyt soittimet (volume = 0), myös rummut ja orkesterisetti: hiljaa, ei NaN:ia */
+    static const MusicEvent MUTE[] = { { 0, MEV_ON, 9, 36, 100 }, { 0, MEV_ON, 9, 38, 100 }, { 0, MEV_ON, 9, 49, 100 },
+                                       { 0, MEV_ON, 0, 60, 100 }, { 0, MEV_ON, 9, 47, 100 },
+                                       { 300, MEV_OFF, 0, 60, 0 } };
+    for (int kit = 0; kit < 2; kit++) {
+        song = test_song();
+        song.ev = MUTE; song.count = 6;
+        song.inst[0].volume = 0;
+        song.inst[9].volume = 0;
+        song.inst[9].kit = kit ? MUS_KIT_ORCHESTRA : MUS_KIT_STANDARD;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &song);
+        st = render_stats(&mds, .5f);
+        CHECK(st.finite);
+        CHECK(st.peak == 0.0f);
+    }
+
     /* mds_sample lisää eikä korvaa; sama siemen = sama ääni */
     song = test_song();
     mds_init(&mds, 44100, 9); mds_play(&mds, &song);
@@ -1190,6 +1296,8 @@ int main(void)
     test_bowed();
     test_bow_attack();
     test_section();
+    test_retrigger();
+    test_drum_quality();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

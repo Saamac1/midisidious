@@ -67,15 +67,22 @@ static float blep(float t, float dt)          /* PolyBLEP: vähemmän laskostumi
 static float note_hz(int n) { return 440.0f * powf(2.0f, (float)(n - 69) / 12.0f); }
 
 /* ---- äänet ---------------------------------------------------------------- */
+static float perc_level(const MdsVoice *v, float t);
+
 static MdsVoice *alloc_voice(Mds *m)
 {
     MdsVoice *best = &m->v[0];
-    int best_rel = 0;
+    int best_rel = -1;
+    float best_lvl = 0.0f;
     for (int i = 0; i < MDS_VOICES; i++) {
         MdsVoice *v = &m->v[i];
         if (!v->active) { best = v; break; }
-        int rel = !v->perc && !v->gate;        /* varastetaan ensin jo irrotettu nuotti, sitten vanhin */
-        if (rel > best_rel || (rel == best_rel && v->n > best->n)) { best = v; best_rel = rel; }
+        /* varastetaan ensin hiljaisin häipyvä ääni (irrotettu nuotti tai rumpu: pienin napsu), sitten vanhin */
+        int rel = v->perc || !v->gate;        /* rumpu häipyy aina iskun jälkeen */
+        float lvl = v->perc ? perc_level(v, (float)v->n / (float)m->rate) : v->env * v->vel;
+        if (rel > best_rel || (rel && lvl < best_lvl) || (!rel && rel == best_rel && v->n > best->n)) {
+            best = v; best_rel = rel; best_lvl = lvl;
+        }
     }
     memset(best, 0, sizeof *best);
     best->active = 1;
@@ -84,6 +91,7 @@ static MdsVoice *alloc_voice(Mds *m)
 }
 
 #define ENV_FLOOR .001f           /* eksponentiaalinen verho: decay ja release päättyvät -60 dB:iin */
+#define RETRIG_FADE .005f        /* s: saman nuotin uusinta häivyttää vanhan äänen näin nopeasti */
 #define FILTER_STEP 32             /* soittimen suodattimen kertoimet päivitetään näin monen näytteen välein */
 
 /* kerroin, jolla taso putoaa ENV_FLOOR:iin sec sekunnissa (0 = heti) */
@@ -94,9 +102,12 @@ static float exp_coef(float sec, int rate)
 
 static float perc_level(const MdsVoice *v, float t)   /* isku: lineaarisesti ylös, eksponentiaalisesti alas */
 {
-    if (t < v->attack) return .0001f + (v->peak - .0001f) * t / v->attack;
+    if (t < v->attack) {                       /* uudelleenlyönti nousee soivasta tasosta (ei hyppyä) */
+        float lo = v->p0 > .0001f ? v->p0 : .0001f;
+        return lo + (v->peak - lo) * t / v->attack;
+    }
     float k = (t - v->attack) / v->decay;
-    if (k >= 1.0f) return 0.0f;
+    if (k >= 1.0f || v->peak <= 0.0f) return 0.0f;       /* mykistetty: ei 0 · ∞ = NaN */
     return v->peak * powf(.0001f / v->peak, k);
 }
 
@@ -280,6 +291,16 @@ static void frame_start(Mds *m, MdsVoice *v, int ch)
     v->fedge = 1;                              /* hitaat arvot heti nuotin alussa */
 }
 
+/* tasavoimainen panorointi: -1 vasen … 1 oikea */
+static void set_pan(MdsVoice *v, float pan)
+{
+    if (pan < -1.0f) pan = -1.0f;
+    if (pan > 1.0f) pan = 1.0f;
+    float x = (pan + 1.0f) * .5f;
+    v->gl = cosf(x * PI / 2.0f) * 1.4142f;
+    v->gr = sinf(x * PI / 2.0f) * 1.4142f;
+}
+
 /* ---- rummut: kohina ja pudottava sävel ------------------------------------- */
 /* Rummun osa. Saman rummun sama osa soi jo: se lyödään uudelleen (vaihe ja suodatin jatkuvat,
  * taso ei notkahda), joten pärinät eivät varaa uusia ääniä. */
@@ -292,8 +313,9 @@ static MdsVoice *drum_voice(Mds *m, int ch, int wave, float f0, float f1, float 
             continue;
         float cur = perc_level(v, (float)v->n / (float)m->rate);
         v->peak = vol > cur ? vol : cur;
+        v->p0 = cur;
         v->decay = dur;
-        v->n = (uint32_t)(v->attack * (float)m->rate);        /* suoraan huippuun */
+        v->n = 0;                                            /* nousu soivasta tasosta huippuun */
         frame_start(m, v, ch);
         v->len = v->n + (uint32_t)(dur * (float)m->rate + .5f);
         v->f0 = f0; v->f1 = f1; v->fdur = fdur;
@@ -307,6 +329,10 @@ static MdsVoice *drum_voice(Mds *m, int ch, int wave, float f0, float f1, float 
     v->wave = (uint8_t)wave;
     v->ch = (uint8_t)ch;
     v->peak = vol; v->attack = .002f; v->decay = dur;
+    float pan = m->inst[ch]->pan + m->pan[ch];               /* kanavan paikka kuten ennen ... */
+    set_pan(v, pan);
+    if (m->dpan > 0.0f) v->gl *= 1.0f - m->dpan;             /* ... ja setin osa balanssilla: vastakkainen */
+    if (m->dpan < 0.0f) v->gr *= 1.0f + m->dpan;             /* puoli hiljenee, lähempi ei kovene */
     v->len = (uint32_t)((.002f + dur) * (float)m->rate + .5f);
     v->f0 = f0; v->f1 = f1; v->fdur = fdur;
     v->vel = 1.0f;
@@ -323,35 +349,46 @@ static void drum_noise(Mds *m, int ch, float dur, float vol, int ftype, float fr
 /* patarumpu: perussävel ja kalvon epäharmoniset osasävelet (≈ 1,5 ja 2), lyönnin kohina */
 static void timpani(Mds *m, int ch, int note, float vel)
 {
-    float f = note_hz(note);
-    drum_voice(m, ch, W_SINE, f * 1.02f, f, .06f, 1.8f, .8f * vel);
-    drum_voice(m, ch, W_SINE, f * 1.53f, f * 1.5f, .06f, .9f, .3f * vel);
-    drum_voice(m, ch, W_SINE, f * 1.98f, f * 1.98f, .06f, .5f, .15f * vel);
-    MdsVoice *v = drum_voice(m, ch, W_NOISE, 0, 0, 0, .04f, .25f * vel);
+    /* kalvon osasävelet (kattilan virittämät, lähes harmoniset 1 : 1,5 : 1,74 : 2 : 2,25); kova lyönti
+     * kirkastaa ylempiä, sävel painuu iskun jälkeen paikalleen; huopakapulan pehmeä tömähdys */
+    static const float RATIO[] = { 1.0f, 1.504f, 1.742f, 2.0f, 2.245f };
+    static const float DUR[] = { 2.2f, 1.3f, .9f, .7f, .5f };
+    static const float AMP[] = { .7f, .3f, .15f, .1f, .06f };     /* summa ≈ vanhan kolmen osasävelen */
+    float f = note_hz(note), b = .2f + .8f * m->dvel;
+    m->dpan = -.1f + .03f * (float)(note - 47);                  /* matalat hieman vasemmalla */
+    for (int k = 0; k < 5; k++)
+        drum_voice(m, ch, W_SINE, f * RATIO[k] * 1.015f, f * RATIO[k], .08f, DUR[k],
+                   AMP[k] * vel * (k == 0 ? 1.0f : k == 1 ? b : b * b));
+    MdsVoice *v = drum_voice(m, ch, W_NOISE, 0, 0, 0, .03f, .2f * vel * b);
     v->filtered = 1;
-    biquad_set(&v->flt, F_BAND, f * 6.0f, 1.0f, m->rate);
+    biquad_set(&v->flt, F_LOW, 300.0f + 900.0f * m->dvel, .7f, m->rate);
 }
 
 /* GS-orkesterisetti (rumpukanavan soitin 48): 1 = käsitelty, 0 = vakiosetin ääni */
 static int orchestra(Mds *m, int ch, int note, float vel)
 {
     switch (note) {
-    case 35: case 36:                                       /* konserttibassorumpu */
-        drum_voice(m, ch, W_SINE, 90, 45, .25f, 1.4f, .9f * vel);
-        drum_voice(m, ch, W_TRI, 200, 60, .03f, .06f, .3f * vel);
-        drum_noise(m, ch, .25f, .35f * vel, F_LOW, 300, .7f);
+    case 35: case 36:                                       /* konserttibassorumpu: iso kalvo, jylinä */
+        drum_voice(m, ch, W_SINE, 70, 48, .2f, 1.6f, .9f * vel);
+        drum_voice(m, ch, W_SINE, 110, 80, .2f, .7f, .3f * vel);
+        drum_noise(m, ch, .35f, .3f * vel, F_LOW, 180 + 300 * m->dvel, .7f);
         return 1;
     case 25: case 38: case 40:                              /* konserttivirveli (25: pärinä) */
-        drum_noise(m, ch, .22f, .6f * vel, F_HIGH, 1500, .7f);
-        drum_noise(m, ch, .1f, .25f * vel, F_BAND, 4000, .8f);
-        drum_voice(m, ch, W_TRI, 190, 170, .05f, .08f, .35f * vel);
+        m->dpan = .12f;                                     /* virvelin jouset, kalvon kaksi muotoa */
+        drum_noise(m, ch, .2f, .5f * vel, F_BAND, 3500 + 2000 * m->dvel, .9f);
+        drum_noise(m, ch, .12f, .3f * vel, F_HIGH, 6000, .7f);
+        drum_voice(m, ch, W_SINE, 200, 185, .03f, .09f, .35f * vel);
+        drum_voice(m, ch, W_SINE, 345, 330, .03f, .06f, .2f * vel);
         return 1;
     case 39:                                                /* kastanjetit */
         drum_noise(m, ch, .04f, .5f * vel, F_BAND, 2500, 2.0f);
         return 1;
-    case 57: case 59:                                       /* konserttisymbaalit */
-        drum_noise(m, ch, 2.8f, .45f * vel, F_HIGH, 3000, .7f);
-        drum_noise(m, ch, .4f, .2f * vel, F_BAND, 6000, 1.0f);
+    case 57: case 59:                                       /* konserttisymbaalit: metallin resonanssit */
+        m->dpan = .45f;
+        drum_noise(m, ch, 3.0f, .3f * vel, F_HIGH, 5000, .7f);
+        drum_noise(m, ch, 2.2f, .3f * vel, F_BAND, 3150, 6.0f);
+        drum_noise(m, ch, 1.6f, .25f * vel, F_BAND, 4730, 6.0f);
+        drum_noise(m, ch, .9f, .2f * vel, F_BAND, 6900 + 2000 * m->dvel, 4.0f);
         return 1;
     default:
         if (note >= 41 && note <= 53) { timpani(m, ch, note, vel); return 1; }
@@ -362,9 +399,11 @@ static int orchestra(Mds *m, int ch, int note, float vel)
 /* Kannettavan kaiuttimet eivät toista 50 Hz:ä: bassorummussa on myös napsahdus ja kolmio. */
 static void drum(Mds *m, int ch, int note, float vel, int kit)
 {
+    if (vel <= 0.0f) return;                                /* volume = 0: rumpu mykistetty */
     vel *= DRUM_GAIN;
     m->dnote = (uint8_t)note;
     m->dcomp = 0;
+    m->dpan = 0.0f;
     if (kit == MUS_KIT_ORCHESTRA) {
         if (orchestra(m, ch, note, vel)) return;
         if (note == 27 || note == 28) note = 42;            /* orkesterisetin hi-hatit ja ride */
@@ -385,19 +424,25 @@ static void drum(Mds *m, int ch, int note, float vel, int kit)
         drum_noise(m, ch, .1f, .6f * vel, F_BAND, 1500, .8f);
         break;
     case 42: case 44:                                       /* suljettu hi-hat */
+        m->dpan = -.3f;
         drum_noise(m, ch, .05f, .45f * vel, F_HIGH, 7000, .7f);
         break;
     case 46:                                                /* avoin hi-hat */
+        m->dpan = -.3f;
         drum_noise(m, ch, .3f, .4f * vel, F_HIGH, 7000, .7f);
         break;
-    case 49: case 52: case 55: case 57:                     /* symbaalit */
-        drum_noise(m, ch, 1.2f, .45f * vel, F_HIGH, 4000, .7f);
+    case 49: case 52: case 55: case 57:                     /* symbaalit: kohina + metallin resonanssi */
+        m->dpan = note == 57 ? .35f : -.35f;
+        drum_noise(m, ch, 1.2f, .35f * vel, F_HIGH, 4000, .7f);
+        drum_noise(m, ch, .8f, .2f * vel, F_BAND, 5200, 5.0f);
         break;
     case 51: case 53: case 59:                              /* ride */
+        m->dpan = .4f;
         drum_noise(m, ch, .4f, .25f * vel, F_HIGH, 7000, .7f);
         break;
     case 41: case 43: case 45: case 47: case 48: case 50: { /* tomit */
         float f = 110.0f + (float)(note - 41) * 18.0f;
+        m->dpan = .4f - .08f * (float)(note - 41);          /* tomit: korkeat vasemmalla */
         drum_voice(m, ch, W_TRI, f, f * .6f, .2f, .25f, .8f * vel);
         break;
     }
@@ -457,18 +502,25 @@ static void note_on(Mds *m, int ch, int note, int velocity)
 {
     const MusicInstrument *in = m->inst[ch];
     float vel = (float)velocity / 127.0f;
-    if (in->wave == MUS_DRUMS) { drum(m, ch, note, vel * in->volume, in->kit); return; }
+    if (in->wave == MUS_DRUMS) { m->dvel = vel; drum(m, ch, note, vel * in->volume, in->kit); return; }
+    if (in->volume <= 0.0f) return;                          /* mykistetty: ei varata ääntä */
     MdsVoice *v = 0;
     if (in->arp > 0.0f) {                                   /* arpeggio: lisätään soivaan ääneen */
         if (arp_voice(m, ch)) { arp_add(m, ch, note); return; }
         m->arp_n[ch] = 0;
         arp_add(m, ch, note);
     }
-    for (int i = 0; i < MDS_VOICES; i++)                    /* sama nuotti uudestaan: sama ääni */
-        if (m->v[i].active && !m->v[i].perc && m->v[i].ch == ch && m->v[i].note == note)
-            v = &m->v[i];
-    if (v) memset(v, 0, sizeof *v), v->active = 1;
-    else   v = alloc_voice(m);
+    for (int i = 0; i < MDS_VOICES; i++) {                  /* sama nuotti uudestaan: vanha häivytetään */
+        MdsVoice *o = &m->v[i];                              /* nopeasti (ei napsua), uusi omaan ääneen */
+        if (!o->active || o->perc || o->ch != ch || o->note != note || o->retired) continue;
+        o->gate = 0;
+        o->held = 0;
+        o->retired = 1;
+        o->rel_n = o->n;
+        o->release = RETRIG_FADE;
+        o->k_rel = exp_coef(RETRIG_FADE, m->rate);
+    }
+    v = alloc_voice(m);
     static const uint8_t WAVE[] = { W_SQUARE, W_TRI, W_SAW, W_SINE, W_NOISE };
     v->wave = WAVE[in->wave < MUS_DRUMS ? in->wave : 0];
     v->pw = in->pw;
@@ -557,11 +609,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     }
     float pan = in->pan + m->pan[ch];
     if (in->spread > 0.0f) pan += in->spread * (2.0f * rnd(m) - 1.0f);   /* ryhmä levittyy */
-    if (pan < -1.0f) pan = -1.0f;
-    if (pan > 1.0f) pan = 1.0f;
-    float x = (pan + 1.0f) * .5f;
-    v->gl = cosf(x * PI / 2.0f) * 1.4142f;
-    v->gr = sinf(x * PI / 2.0f) * 1.4142f;
+    set_pan(v, pan);
 }
 
 static void note_off(Mds *m, int ch, int note)
