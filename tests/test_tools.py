@@ -57,7 +57,8 @@ def write_mid(data, cfg=None):
     return f.name
 
 
-FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f"   # c_inst: FM pois (oletus)
+BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f"            # c_inst: jousiavaimet pois (oletus)
+FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f, " + BOW_OFF   # FM pois ja jousiavaimet pois
 TEMPO_120 = b"\xff\x51\x03\x07\xa1\x20"            # 500 000 us / neljännes
 TEMPO_60 = b"\xff\x51\x03\x0f\x42\x40"             # 1 000 000 us
 
@@ -272,7 +273,7 @@ class Mid2cTest(unittest.TestCase):
         insts = self.convert(data, cfg)["insts"]
         c = mid2c.c_inst(insts[0])
         self.assertTrue(c.startswith("{MUS_SINE, "))                        # fm = sinikantaja
-        self.assertTrue(c.endswith(", 0, 3.5000f, 2.000f, -1.500f, 0.2000f, 1.000f, 0.250f}"), c)
+        self.assertTrue(c.endswith(", 0, 3.5000f, 2.000f, -1.500f, 0.2000f, 1.000f, 0.250f, %s}" % BOW_OFF), c)
         self.assertTrue(mid2c.c_inst(insts[1]).startswith("{MUS_PULSE, "))   # SID–FM-hybridi
         self.assertEqual((insts[1]["fm_index"], insts[1]["fm_ratio"]), (1, 1))
         self.assertEqual(insts[2]["fm_index"], 0)                           # oletus: ei FM:ää
@@ -284,6 +285,25 @@ class Mid2cTest(unittest.TestCase):
                 self.assertEqual(i["ring"], 0)
         self.assertEqual(mid2c.default_instrument(38, 0)["fm_index"], 0)    # SID-basso säilyy
         self.assertEqual(mid2c.default_instrument(0, 9)["fm_index"], 0)     # rummut
+
+    def test_bowed(self):
+        data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
+        cfg = ("[1]\nfilter_expr = 2\nvel_attack = 1.5\nvibrato_delay = 0.4\nvibrato_var = 0.6\n"
+               "vibrato_tone = 0.5\n")
+        insts = self.convert(data, cfg)["insts"]
+        self.assertTrue(mid2c.c_inst(insts[0]).endswith(", 2.000f, 1.500f, 0.400f, 0.600f, 0.500f}"))
+        self.assertTrue(mid2c.c_inst(insts[1]).endswith(", %s}" % BOW_OFF))   # oletus: pois
+        for p in (40, 41, 42, 43, 44, 48, 49):                              # jousisoittimet elävät
+            with self.subTest(program=p):
+                i = mid2c.default_instrument(p, 0)
+                self.assertGreater(i["filter_expr"], 0)
+                self.assertGreater(i["vel_attack"], 0)
+                self.assertGreater(i["vibrato_delay"], 0)
+                self.assertGreater(i["vibrato_tone"], 0)
+        for p in (45, 46, 47, 50, 0):                                       # näppäillyt ja muut ennallaan
+            with self.subTest(program=p):
+                i = mid2c.default_instrument(p, 0)
+                self.assertEqual([i[k] for k in mid2c.BOW_KEYS], [0] * 5)
 
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
@@ -324,7 +344,11 @@ class Mid2cTest(unittest.TestCase):
                          ("[2]\nfm_ratio = 0\n", r"fm_ratio = 0 ei ole välillä"),
                          ("[2]\nfm_index = 25\n", r"fm_index = 25 ei ole välillä"),
                          ("[2]\nfm_feedback = 2\n", r"fm_feedback = 2 ei ole välillä"),
-                         ("[song]\nfm_index = 1\n", r"\[song\] tuntematon asetus fm_index")]:
+                         ("[song]\nfm_index = 1\n", r"\[song\] tuntematon asetus fm_index"),
+                         ("[2]\nfilter_expr = 5\n", r"filter_expr = 5 ei ole välillä"),
+                         ("[2]\nvibrato_delay = -1\n", r"vibrato_delay = -1 ei ole välillä"),
+                         ("[2]\nvibrato_var = 2\n", r"vibrato_var = 2 ei ole välillä"),
+                         ("[song]\nvel_attack = 1\n", r"\[song\] tuntematon asetus vel_attack")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)

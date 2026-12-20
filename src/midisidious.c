@@ -134,12 +134,23 @@ static float advance(float ph, float dt)
     return ph - floorf(ph);
 }
 
+/* vibrato -1..1: nousee nollasta täyteen ajassa vib_delay (neliöllisesti: viive + nousu) */
+static float vib_lfo(const MdsVoice *v, float t)
+{
+    float s = v->lfo_ph != 0.0f ? sinf(2.0f * PI * (v->lfo_rate * t + v->lfo_ph))
+                                : sinf(2.0f * PI * v->lfo_rate * t);   /* ilman vaihetta kuten ennen */
+    if (v->vib_delay > 0.0f && t < v->vib_delay) { float r = t / v->vib_delay; s *= r * r; }
+    return s;
+}
+
 static void filter_update(Mds *m, MdsVoice *v, float t)
 {
     static const uint8_t TYPE[] = { F_NONE, F_LOW, F_HIGH, F_BAND };
     float fc = v->fc_base;
     if (v->fc_env != 0.0f && v->fc_dec > 0.0f && t < v->fc_dec)
         fc *= exp2f(v->fc_env * powf(ENV_FLOOR, t / v->fc_dec));
+    if (v->fc_expr > 0.0f) fc *= exp2f(v->fc_expr * (m->expr[v->ch] - 1.0f));   /* ilmaisu kirkastaa */
+    if (v->vib_tone > 0.0f && v->lfo_depth > 0.0f) fc *= exp2f(v->vib_tone * vib_lfo(v, t));
     biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
@@ -192,7 +203,7 @@ static float voice_sample(Mds *m, MdsVoice *v)
     } else {
         if (v->perc && v->f1 > 0.0f)           /* rummun pudottava sävel */
             f = v->f0 * powf(v->f1 / v->f0, mt < v->fdur ? mt / v->fdur : 1.0f);
-        if (v->lfo_depth > 0.0f) f += v->lfo_depth * sinf(2.0f * PI * v->lfo_rate * mt);
+        if (v->lfo_depth > 0.0f) f += v->lfo_depth * vib_lfo(v, mt);
         float pw = v->pw > 0.0f ? v->pw : .5f;
         if (v->wave == W_SQUARE && v->pwm > 0.0f) {   /* kolmio-LFO: hidas edestakainen pyyhkäisy */
             float u = v->pwm_rate * mt;
@@ -444,6 +455,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->pwm = in->pwm;
     v->pwm_rate = in->pwm_rate;
     v->attack = in->attack; v->decay = in->decay; v->sustain = in->sustain; v->release = in->release;
+    if (in->vel_attack > 0.0f) v->attack *= 1.0f + in->vel_attack * (1.0f - vel);   /* hiljainen: hitaampi */
     v->k_dec = exp_coef(in->decay, m->rate);
     v->k_rel = exp_coef(in->release, m->rate);
     v->vel = vel * in->volume;
@@ -483,6 +495,19 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->fm_imax = lim > 0.0f ? lim : 0.0f;
         fm_update(v, 0.0f);
     }
+    if (in->vib_cents > 0.0f) {
+        float rate = in->vib_rate, cents = in->vib_cents;
+        if (in->vibrato_var > 0.0f) {                       /* elävä vibrato: joka nuotti vähän eri */
+            rate *= 1.0f + .15f * in->vibrato_var * (2.0f * rnd(m) - 1.0f);
+            cents *= 1.0f + .3f * in->vibrato_var * (2.0f * rnd(m) - 1.0f);
+            v->lfo_ph = rnd(m);
+        }
+        v->lfo_rate = rate;
+        v->lfo_depth = v->fbase * (powf(2.0f, cents / 1200.0f) - 1.0f);
+        v->vib_delay = in->vibrato_delay;
+        v->vib_tone = in->vibrato_tone;
+    }
+    v->fc_expr = in->filter_expr;
     if (in->filter > MUS_FILTER_NONE && in->filter <= MUS_FILTER_BAND) {   /* soittimen suodatin */
         v->filtered = 1;
         v->ftype = in->filter;
@@ -498,10 +523,6 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     if (in->detune > 0.0f && in->wave != MUS_NOISE) {
         v->det = powf(2.0f, in->detune / 2400.0f);
         v->ph2 = rnd(m);
-    }
-    if (in->vib_cents > 0.0f) {
-        v->lfo_rate = in->vib_rate;
-        v->lfo_depth = v->fbase * (powf(2.0f, in->vib_cents / 1200.0f) - 1.0f);
     }
     float pan = in->pan + m->pan[ch];
     if (pan < -1.0f) pan = -1.0f;

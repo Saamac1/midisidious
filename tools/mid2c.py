@@ -59,6 +59,11 @@ KAPPALE.mid.himmeli.cfg (INI):
     fm_decay = 0.4         # … tässä ajassa (s)
     fm_vel = 2             # lisäindeksiä täydellä voimakkuudella
     fm_feedback = 0.3      # 0–1: modulaattori itseensä (sini -> saha)
+    filter_expr = 1.5      # oktaaveja: ilmaisu (CC 11) kirkastaa, hiljainen tummempi
+    vel_attack = 2         # hiljainen nuotti alkaa hitaammin (attack × 1 + 2·(1 − voimakkuus))
+    vibrato_delay = 0.3    # s: vibrato voimistuu nollasta täyteen
+    vibrato_var = 0.5      # 0–1: vibraton nopeus, syvyys ja vaihe vaihtelevat nuoteittain
+    vibrato_tone = 0.4     # oktaaveja: vibrato heiluttaa myös sävyä (kopan resonanssit)
 
 [song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz);
 reverb = 0.25 kytkee master-kaiun (room = tilan koko, damping = diskantin vaimeneminen, 0–1).
@@ -107,7 +112,9 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "sync_env": (-4, 4), "sync_decay": (0, 10), "arp": (0, 60), "glide": (0, 5),
               "tremolo": (0, 1), "tremolo_rate": (0, 30), "ring_mix": (0, 1), "reverb": (0, 1),
               "frame": (0, 1), "fm_ratio": (.0625, 32), "fm_index": (0, 20), "fm_env": (-20, 20),
-              "fm_decay": (0, 10), "fm_vel": (0, 10), "fm_feedback": (0, 1)}
+              "fm_decay": (0, 10), "fm_vel": (0, 10), "fm_feedback": (0, 1),
+              "filter_expr": (0, 4), "vel_attack": (0, 4), "vibrato_delay": (0, 5), "vibrato_var": (0, 1),
+              "vibrato_tone": (0, 4)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -122,6 +129,8 @@ FAMILY_REVERB = {4: .2, 6: .65, 11: .75}
 EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1, "frame": 1}
 FM_KEYS = ("fm_ratio", "fm_index", "fm_env", "fm_decay", "fm_vel", "fm_feedback")
 FM_DEFAULT = dict(zip(FM_KEYS, (1, 0, 0, .5, 0, 0)))
+BOW_KEYS = ("filter_expr", "vel_attack", "vibrato_delay", "vibrato_var", "vibrato_tone")
+BOW_DEFAULT = dict.fromkeys(BOW_KEYS, 0)
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
 CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit"}
@@ -140,6 +149,8 @@ def _t(**kw):
 
 
 PLUCK = _t(attack=.002, sustain=0, vibrato=0, detune=0)
+# jousisoittimet: ilmaisu ja voimakkuus kirkastavat, vibrato elää nuoteittain
+BOWED = _t(filter_expr=2.5, vel_attack=3, vibrato_var=.8)
 
 
 def _soft(cutoff, key=0.0):
@@ -210,16 +221,17 @@ GM_PROGRAM = {
     39: _t(wave="fm", **_soft(1500, .5), fm_index=.7, fm_env=2.7, fm_decay=.15,  # syntikkabasso 2 (FM-basso)
            fm_feedback=.2, fm_vel=1.3, sub=.3, glide=.03, volume=1.3),
     # jouset
-    40: _t(vibrato=14, cutoff=2500),                                             # viulu
-    41: _t(cutoff=2000),                                                         # alttoviulu
-    42: _t(cutoff=1500, sub=.2),                                                 # sello
-    43: _t(cutoff=900, sub=.4, drive=.2),                                        # kontrabasso
-    44: _t(tremolo=.6, tremolo_rate=9),                                          # tremolojouset
+    40: _t(**BOWED, vibrato=14, cutoff=2500, vibrato_delay=.45, vibrato_tone=.7),  # viulu
+    41: _t(**BOWED, cutoff=2000, vibrato_delay=.5, vibrato_tone=.6),              # alttoviulu
+    42: _t(**BOWED, cutoff=1500, sub=.2, vibrato_delay=.55, vibrato_tone=.55),    # sello
+    43: _t(**BOWED, cutoff=900, sub=.4, drive=.2, vibrato_delay=.65, vibrato_tone=.35),  # kontrabasso
+    44: _t(**BOWED, tremolo=.6, tremolo_rate=9, vibrato_delay=.45, vibrato_tone=.35),  # tremolojouset
     45: _t(**PLUCK, decay=.3, release=.1, filter_env=1.5, filter_decay=.15),     # pizzicato
     46: _t(**PLUCK, wave="triangle", decay=1.2, release=.3, filter="none"),      # harppu
     47: _t(**PLUCK, wave="triangle", decay=.8, release=.3, filter="none", sub=.3),   # patarummut
     # yhtyeet ja kuorot
-    49: _t(attack=.25),                                                          # hidas jousisto
+    48: _t(**BOWED, vibrato_delay=.65, vibrato_tone=.45),                        # jousisto
+    49: _t(**BOWED, attack=.25, vibrato_delay=.65, vibrato_tone=.45),            # hidas jousisto
     50: _t(detune=16, cutoff=2500, filter_env=1, filter_decay=.5),               # syntikkajouset 1
     51: _t(wave="pulse25", pwm=.2, pwm_rate=.6, detune=10),                      # syntikkajouset 2
     52: _t(wave="pulse25", pwm=.25, pwm_rate=.4, attack=.15, cutoff=1200,        # kuoro aa
@@ -367,7 +379,7 @@ def default_instrument(program, ch):
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
                 "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT,
-                "reverb": .25, **FM_DEFAULT}
+                "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
@@ -376,7 +388,7 @@ def default_instrument(program, ch):
             **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8])),
             **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
             "kit": "standard", **EXTRA_DEFAULT, "reverb": FAMILY_REVERB.get((program or 0) // 8, .5),
-            **FM_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
+            **FM_DEFAULT, **BOW_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -643,14 +655,14 @@ def c_inst(i):
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
-            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff}") % (
+            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
         i["filter_env"], i["filter_decay"], i["filter_vel"], i["detune"],
         *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])], *(i[k] for k in EXTRA_KEYS),
         0 if i.get("frame", 1) else 1,                     # MusicInstrument.frame_off
-        *(i[k] for k in FM_KEYS))
+        *(i[k] for k in FM_KEYS), *(i[k] for k in BOW_KEYS))
 
 
 MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3, "MEV_PROGRAM": 4}   # midisidious.h

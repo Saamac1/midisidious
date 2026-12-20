@@ -75,6 +75,11 @@ typedef struct {
     float   fm_env, fm_decay;  /* lisäindeksiä nuotin alussa, laskee tässä ajassa (s, -60 dB); < 0: nousee */
     float   fm_vel;            /* lisäindeksiä täydellä voimakkuudella */
     float   fm_feedback;       /* 0..1: modulaattori itseensä (sini -> saha) */
+    float   filter_expr;       /* oktaaveja: CC 11 liikuttaa rajataajuutta (hiljainen ilmaisu tummempi) */
+    float   vel_attack;        /* hiljainen nuotti alkaa hitaammin: attack × (1 + vel_attack·(1 − voimakkuus)) */
+    float   vibrato_delay;     /* s: vibrato alkaa nollasta ja voimistuu täyteen tässä ajassa */
+    float   vibrato_var;       /* 0..1: vibraton nopeus, syvyys ja vaihe vaihtelevat nuoteittain */
+    float   vibrato_tone;      /* oktaaveja: vibrato heiluttaa myös rajataajuutta (kopan resonanssit) */
 } MusicInstrument;
 
 typedef struct {
@@ -134,6 +139,7 @@ typedef struct {
     uint8_t  fm;                             /* FM käytössä */
     float    pfm, fm_y1, fm_y2;              /* modulaattorin vaihe ja kaksi edellistä arvoa (takaisinkytkentä) */
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
+    float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;

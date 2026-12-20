@@ -953,6 +953,105 @@ static void test_fm(void)
     CHECK(c3 < c2 * .97);                            /* porras: indeksi 2,0 -> 1,75 */
 }
 
+/* jouset: soittaa tapahtumat ev soittimella in puskuriin out (1 s, 44,1 kHz) */
+static void play_bowed(const MusicInstrument *in, const MusicEvent *ev, int count, float *out)
+{
+    MusicSong song = test_song();
+    song.ev = ev; song.count = count;
+    song.inst[0] = *in;
+    play_framed(&song, 0, 44100, out, 44100);
+}
+
+static double diff_rms(const float *a, const float *b, int from, int to)
+{
+    double sum = 0;
+    for (int i = from; i < to; i++) { double d = a[2 * i] - b[2 * i]; sum += d * d; }
+    return sqrt(sum / (to - from));
+}
+
+static double bright_spread(const float *st, int from, int to, int w)   /* kirkkauden suhteellinen hajonta */
+{
+    double s = 0, s2 = 0;
+    int n = 0;
+    for (int i = from; i + w <= to; i += w, n++) { double b = brightness(st, i, i + w); s += b; s2 += b * b; }
+    double mean = s / n;
+    return sqrt(s2 / n - mean * mean) / mean;
+}
+
+static void test_bowed(void)
+{
+    static const MusicEvent LOUD[] = { { 0, MEV_CC, 0, 11, 127 }, { 0, MEV_ON, 0, 57, 127 },
+                                       { 950, MEV_OFF, 0, 57, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+    static const MusicEvent SOFTX[] = { { 0, MEV_CC, 0, 11, 40 }, { 0, MEV_ON, 0, 57, 127 },
+                                        { 950, MEV_OFF, 0, 57, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+    static const MusicEvent QUIET[] = { { 0, MEV_ON, 0, 57, 40 }, { 950, MEV_OFF, 0, 57, 0 },
+                                        { 2000, MEV_CC, 0, 7, 127 } };
+    MusicInstrument base = plain(MUS_SAW);
+    base.filter = MUS_FILTER_LOW; base.cutoff = 1500;
+    base.vib_cents = 20; base.vib_rate = 5.5f;
+
+    /* neutraalit arvot: täysi ilmaisu ja täysi voimakkuus = bitilleen sama kuin ilman avaimia */
+    MusicInstrument in = base;
+    play_bowed(&in, LOUD, 4, abuf);
+    in.filter_expr = 2; in.vel_attack = 3;
+    play_bowed(&in, LOUD, 4, fbuf);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
+
+    /* ilmaisu kirkastaa: CC 11 = 40 tummempi kuin 127 (kirkkaus on tasosta riippumaton) */
+    play_bowed(&in, SOFTX, 4, fbuf);
+    CHECK(brightness(fbuf, 8820, 17640) < .7 * brightness(abuf, 8820, 17640));
+    in.filter_expr = 0;
+    play_bowed(&in, SOFTX, 4, fbuf);
+    CHECK(fabs(brightness(fbuf, 8820, 17640) / brightness(abuf, 8820, 17640) - 1) < .02);
+
+    /* hiljainen nuotti alkaa hitaammin */
+    in = base;
+    in.attack = .1f; in.vel_attack = 2;
+    play_bowed(&in, LOUD, 4, abuf);
+    play_bowed(&in, QUIET, 3, fbuf);
+    double ra = win_rms(abuf, 0, 1323) / win_rms(abuf, 13230, 17640);
+    double rq = win_rms(fbuf, 0, 1323) / win_rms(fbuf, 13230, 17640);
+    CHECK(rq < .7 * ra);
+
+    /* vibraton viive: alussa sävel lähes suora, myöhemmin täysi vibrato */
+    static const MusicEvent A4[] = { { 0, MEV_ON, 0, 69, 127 }, { 950, MEV_OFF, 0, 69, 0 },
+                                     { 2000, MEV_CC, 0, 7, 127 } };
+    MusicInstrument still = plain(MUS_SINE);
+    play_bowed(&still, A4, 3, abuf);
+    in = still;
+    in.vib_cents = 50; in.vib_rate = 5;
+    play_bowed(&in, A4, 3, fbuf);
+    double d_now = diff_rms(abuf, fbuf, 0, 2646);
+    in.vibrato_delay = .5f;
+    play_bowed(&in, A4, 3, fbuf);
+    double d_early = diff_rms(abuf, fbuf, 0, 2646), d_late = diff_rms(abuf, fbuf, 35280, 39690);
+    CHECK(d_early < .2 * d_now);
+    CHECK(d_late > 5 * d_early);
+
+    /* vaihteleva vibrato: kaksi samaa nuottia eroavat, mutta renderöinti toistuu samana */
+    static const MusicEvent TWO[] = { { 0, MEV_ON, 0, 69, 127 }, { 400, MEV_OFF, 0, 69, 0 },
+                                      { 500, MEV_ON, 0, 69, 127 }, { 900, MEV_OFF, 0, 69, 0 },
+                                      { 2000, MEV_CC, 0, 7, 127 } };
+    in = still;
+    in.vib_cents = 30; in.vib_rate = 5;
+    play_bowed(&in, TWO, 5, abuf);
+    CHECK(diff_rms(abuf, abuf + 2 * 22050, 441, 13230) < 1e-6);   /* ilman vaihtelua samat */
+    in.vibrato_var = 1;
+    play_bowed(&in, TWO, 5, abuf);
+    CHECK(diff_rms(abuf, abuf + 2 * 22050, 441, 13230) > 1e-3);
+    play_bowed(&in, TWO, 5, fbuf);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
+
+    /* vibrato heiluttaa sävyä: kirkkaus vaihtelee 2 jakson ikkunoissa (A3: 401 näytettä) */
+    in = base;
+    in.cutoff = 1000; in.vib_cents = 30; in.vib_rate = 5;
+    play_bowed(&in, LOUD, 4, abuf);
+    in.vibrato_tone = 1;
+    play_bowed(&in, LOUD, 4, fbuf);
+    CHECK(all_finite(fbuf, 44100));
+    CHECK(bright_spread(fbuf, 13230, 39690, 401) > 3 * bright_spread(abuf, 13230, 39690, 401));
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -1033,6 +1132,7 @@ int main(void)
     test_reverb();
     test_frame_mode();
     test_fm();
+    test_bowed();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

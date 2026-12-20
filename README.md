@@ -17,6 +17,9 @@ musiikkimoottoriksi.
   `wave = fm` on klassinen FM-sini; `fm_index` millä tahansa aallolla tekee
   SID–FM-hybridin (pulssi, saha, kolmio). Indeksi rajataan Carsonin
   säännöllä, joten korkeat nuotit eivät laskostu.
+- **Elävät jouset:** ilmaisu (CC 11) avaa ja sulkee suodatinta jatkuvasti,
+  hiljainen nuotti alkaa hitaammin, vibrato alkaa viiveellä, vaihtelee
+  nuoteittain ja heiluttaa myös sävyä. Toimii millä tahansa soittimella.
 - **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
   (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
 - **Ruututila** (`[song] frame_rate = 50`): vibrato, PWM, tremolo, arpeggio,
@@ -105,7 +108,8 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
 - puhaltimet, kuorot ja padit: pulssinleveyden vaihtelu; klarinetti
   kanttina (parittomat yläsävelet)
 - leadit: saha-lead syncillä, kvintti-lead rengasmodulaatiolla
-- jouset: tremolojouset tremololla; pizzicato, harppu ja patarummut
+- jouset ja jousiyhtyeet: ilmaisu ja voimakkuus kirkastavat, vibrato voimistuu
+  viiveellä ja elää nuoteittain; tremolojouset tremololla; pizzicato, harppu ja patarummut
   näppäiltyinä tai lyötyinä, vaikka GM laskee ne jousiin
 - särökitarat saturaatiolla, cembalo ja clavinet kapealla pulssilla
 
@@ -224,6 +228,11 @@ kit = orchestra
 | `fm_env`, `fm_decay` | -20–20 lisäindeksiä nuotin alussa, laskee ajassa 0–10 s (-60 dB, oletus 0,5). Positiivinen = kirkas isku (piano, basso), negatiivinen = indeksi nousee (vaski) |
 | `fm_vel` | 0–10: lisäindeksiä täydellä voimakkuudella (kova lyönti kirkkaampi) |
 | `fm_feedback` | 0–1: modulaattori moduloi itseään (sini -> saha, karheampi) |
+| `filter_expr` | 0–4 oktaavia: ilmaisu (CC 11) liikuttaa rajataajuutta jatkuvasti; täysi ilmaisu = `cutoff`, hiljainen tummempi (crescendo avautuu) |
+| `vel_attack` | 0–4: hiljainen nuotti alkaa hitaammin, attack × (1 + vel_attack · (1 − voimakkuus)) |
+| `vibrato_delay` | s (0–5): vibrato alkaa nollasta ja voimistuu täyteen tässä ajassa |
+| `vibrato_var` | 0–1: vibraton nopeus (±15 %), syvyys (±30 %) ja vaihe vaihtelevat nuoteittain; renderöinti toistuu silti samana |
+| `vibrato_tone` | 0–4 oktaavia: vibrato heiluttaa myös rajataajuutta (kuin viulun kopan resonanssit); vaatii suodattimen |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.
 
