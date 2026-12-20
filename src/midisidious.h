@@ -22,7 +22,9 @@
 
 #include <stdint.h>
 
-#define MDS_VOICES 40              /* samanaikaiset äänet (vanhin varastetaan) */
+#ifndef MDS_VOICES
+#define MDS_VOICES 40              /* samanaikaiset äänet (ensin hiljaisin häivytys varastetaan) */
+#endif
 #define MDS_ARP_NOTES 8            /* arpeggion nuotit kanavaa kohti */
 #ifndef MDS_REVERB
 #define MDS_REVERB 1               /* master-kaiku (noin 110 kt Mds-rakenteessa); 0 = ei kaikua */
@@ -143,6 +145,8 @@ typedef struct {
     float    pfm, fm_y1, fm_y2;              /* modulaattorin vaihe ja kaksi edellistä arvoa (takaisinkytkentä) */
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
+    float    p0;                             /* rummun uudelleenlyönti: taso, josta nousu alkaa */
+    uint8_t  retired;                        /* saman nuotin uusinta: häivytetään, ei enää nuotin omistaja */
     float    scoop_oct, scoop_t;             /* jousen isku: alkuvire (okt) ja nousun kesto (s) */
     float    dr_cents, dr_rate, dr_a, dr_b, dr_mul;   /* vireen vaellus: laajuus, nopeus, pisteet, kerroin */
     int32_t  dr_k;                           /* vaelluksen nykyinen jakso */
@@ -164,6 +168,7 @@ typedef struct {
     uint8_t  arp_n[16], arp_note[16][MDS_ARP_NOTES], arp_down[16][MDS_ARP_NOTES];   /* arpeggio */
     MdsBiquad shelf[2];                      /* kappaleen bassokorostus, L ja R */
     const MusicInstrument *inst[16];         /* kanavan nykyinen soitin (soitinvaihdot) */
+    float    dvel, dpan;                     /* lyönnin voimakkuus 0..1 (kirkkaus) ja setin osan paikka */
     uint8_t  dnote, dcomp;                   /* lyötävä rumpu ja sen seuraava osa */
     float    rvcc[16];                       /* CC 91 / 127: kanavan kaikulähetyksen kerroin */
     MdsReverb rv;
