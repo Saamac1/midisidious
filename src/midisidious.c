@@ -247,6 +247,14 @@ static void note_off(Mds *m, int ch, int note)
     }
 }
 
+/* pedaali ylös: pedaalin varassa soivat nuotit vapautetaan */
+static void pedal_up(Mds *m, int ch)
+{
+    m->pedal[ch] = 0;
+    for (int i = 0; i < MDS_VOICES; i++)
+        if (m->v[i].active && m->v[i].ch == ch && m->v[i].held) release(m, &m->v[i]);
+}
+
 static void control(Mds *m, int ch, int cc, int val)
 {
     switch (cc) {
@@ -254,19 +262,24 @@ static void control(Mds *m, int ch, int cc, int val)
     case 11: m->expr[ch] = (float)val / 127.0f; break;
     case 10: m->pan[ch] = ((float)val - 64.0f) / 64.0f; break;
     case 64:
-        m->pedal[ch] = val >= 64;
-        if (!m->pedal[ch])
-            for (int i = 0; i < MDS_VOICES; i++)
-                if (m->v[i].active && m->v[i].ch == ch && m->v[i].held) release(m, &m->v[i]);
+        if (val >= 64) m->pedal[ch] = 1;
+        else pedal_up(m, ch);
         break;
-    case 120: case 121: case 123:
+    case 120:                                   /* all sound off: heti hiljaa */
+        for (int i = 0; i < MDS_VOICES; i++)
+            if (m->v[i].active && m->v[i].ch == ch) m->v[i].active = 0;
+        break;
+    case 121:                                   /* reset all controllers (myös pedaali) */
+        m->vol[ch] = 100.0f / 127.0f; m->expr[ch] = 1; m->pan[ch] = 0; m->bend[ch] = 1;
+        pedal_up(m, ch);
+        break;
+    case 123:                                   /* all notes off: kuin nuotti pois, pedaali pitää */
         for (int i = 0; i < MDS_VOICES; i++) {
             MdsVoice *v = &m->v[i];
-            if (!v->active || v->ch != ch) continue;
-            if (cc == 120) v->active = 0;
-            else if (cc == 123) release(m, v);
+            if (!v->active || v->perc || !v->gate || v->ch != ch) continue;
+            if (m->pedal[ch]) v->held = 1;
+            else release(m, v);
         }
-        if (cc == 121) { m->vol[ch] = 100.0f / 127.0f; m->expr[ch] = 1; m->pan[ch] = 0; m->bend[ch] = 1; m->pedal[ch] = 0; }
         break;
     default: break;
     }

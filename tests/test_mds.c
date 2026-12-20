@@ -105,6 +105,52 @@ static void test_events(void)
     CHECK(!mds_playing(&mds));                       /* loppui itsestään */
 }
 
+/* pedaali ja kanavaviestit: CC 121 vapauttaa pidetyt nuotit, CC 123 kunnioittaa pedaalia */
+static void test_pedal_and_channel_mode(void)
+{
+    MusicSong song = test_song();
+    static const MusicEvent RESET[] = {
+        {   0, MEV_CC,  0, 64, 127 },
+        {   0, MEV_ON,  0, 69, 100 },
+        {  50, MEV_OFF, 0, 69, 0 },          /* pedaali pitää */
+        { 100, MEV_CC,  0, 121, 0 },         /* reset all controllers: pedaali pois -> release */
+        { 2000, MEV_CC, 0, 7, 100 },         /* kappale jatkuu, jotta äänimäärää voi seurata */
+    };
+    song.ev = RESET; song.count = 5;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 8);                     /* 80 ms: pedaalin varassa */
+    CHECK_INT(mds_voices(&mds), 1);
+    render(&mds, abuf, 441 * 12);                    /* 200 ms: CC 121 + release 50 ms ohi */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    static const MusicEvent NOTESOFF[] = {
+        {   0, MEV_CC,  0, 64, 127 },
+        {   0, MEV_ON,  0, 69, 100 },
+        { 100, MEV_CC,  0, 123, 0 },         /* all notes off: pedaali pitää edelleen */
+        { 300, MEV_CC,  0, 64, 0 },          /* pedaali ylös -> release */
+        { 2000, MEV_CC, 0, 7, 100 },
+    };
+    song.ev = NOTESOFF; song.count = 5;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 20);                    /* 200 ms */
+    CHECK_INT(mds_voices(&mds), 1);
+    render(&mds, abuf, 441 * 20);                    /* 400 ms */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    static const MusicEvent NOPEDAL[] = {           /* ilman pedaalia CC 123 vapauttaa heti */
+        {   0, MEV_ON,  0, 69, 100 },
+        { 100, MEV_CC,  0, 123, 0 },
+        { 2000, MEV_CC, 0, 7, 100 },
+    };
+    song.ev = NOPEDAL; song.count = 3;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 20);
+    CHECK_INT(mds_voices(&mds), 0);
+}
+
 static void test_pitch_and_timbre(void)
 {
     MusicSong song = test_song();
@@ -243,6 +289,7 @@ static void test_songs(void)
 int main(void)
 {
     test_events();
+    test_pedal_and_channel_mode();
     test_pitch_and_timbre();
     test_stop_and_voices();
     test_songs();
