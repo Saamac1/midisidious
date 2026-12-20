@@ -156,12 +156,12 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(song["insts"][1]["drive"], .3)             # 33 = sormibasso: saturaatio oletuksena
         self.assertEqual(song["insts"][2]["drive"], 0)
         self.assertIn("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f, MUS_KIT_STANDARD, "
-                      "0.000f, 5.00f, 1.000f, 0.500f}", mid2c.c_inst(i))
+                      "0.000f, 5.00f, 1.000f, 0.500f, 0}", mid2c.c_inst(i))
         out = write_tmp("", ".c")
         self.paths.append(out)
         mid2c.write_c([song], out)
         with open(out, encoding="utf-8") as f:
-            self.assertIn("}, 6.00f, 0, 0, 0.000f, 0.700f, 0.500f},", f.read())   # bass, ei vaihtoja, ei kaikua
+            self.assertIn("}, 6.00f, 0, 0, 0.000f, 0.700f, 0.500f, 0.0f},", f.read())   # bass, ei vaihtoja, ei kaikua
 
     def test_program_changes(self):
         # kanava 1: harppu (46) -> urut (19) -> harppu; kanava 2: pizzicato (45) ja jouset (48)
@@ -192,7 +192,7 @@ class Mid2cTest(unittest.TestCase):
         with open(out, encoding="utf-8") as f:
             text = f.read()
         self.assertIn("static const MusicInstrument SONG_PROG_0[3] = {", text)
-        self.assertIn(", SONG_PROG_0, 3, 0.000f, 0.700f, 0.500f},", text)
+        self.assertIn(", SONG_PROG_0, 3, 0.000f, 0.700f, 0.500f, 0.0f},", text)
 
     def test_drum_kits(self):
         orch = self.convert(midi([[(0, b"\xc9\x30"), (0, b"\x99\x2b\x64"), (10, b"\x89\x2b\x00")]]))
@@ -239,6 +239,31 @@ class Mid2cTest(unittest.TestCase):
         dry = self.convert(data)
         self.assertEqual(dry["reverb"], 0)                           # oletus: ei kaikua
 
+    def test_frame_mode(self):
+        # 1 tikki = 1 ms: kanava 1 ja 2 ruututilassa (20 ms), kanava 3 jättäytyy pois
+        data = midi([[(0, TEMPO_60), (7, b"\x90\x3c\x64"), (0, b"\x92\x40\x64"), (5, b"\x80\x3c\x00"),
+                      (13, b"\x91\x3e\x64"), (35, b"\x81\x3e\x00"), (10, b"\x82\x40\x00")]], div=1000)
+        cfg = "[song]\nframe_rate = 50\nframe_events = 1\n[3]\nframe = 0\n"
+        song = self.convert(data, cfg)
+        self.assertEqual(song["frame_rate"], 50)
+        self.assertEqual(song["events"], [(7, "MEV_ON", 2, 64, 100),       # pois ruututilasta: ennallaan
+                                          (20, "MEV_ON", 0, 60, 100),      # 7 -> 20
+                                          (40, "MEV_OFF", 0, 60, 0),       # 12 -> 20 = alku -> ruutu myöhemmin
+                                          (40, "MEV_ON", 1, 62, 100),      # 25 -> 40
+                                          (60, "MEV_OFF", 1, 62, 0),       # 60 osuu ruutuun
+                                          (70, "MEV_OFF", 2, 64, 0)])
+        self.assertEqual(song["length"], 70)
+        self.assertTrue(mid2c.c_inst(song["insts"][2]).endswith(", 1}"))  # frame_off
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 0}"))
+        out = write_tmp("", ".c")
+        self.paths.append(out)
+        mid2c.write_c([song], out)
+        with open(out, encoding="utf-8") as f:
+            self.assertIn(", 0.000f, 0.700f, 0.500f, 50.0f},", f.read())
+        modulated = self.convert(data, "[song]\nframe_rate = 60\n")     # ilman frame_eventsiä: ajat ennallaan
+        self.assertEqual([e[0] for e in modulated["events"]], [7, 7, 12, 25, 60, 70])
+        self.assertEqual(self.convert(data)["frame_rate"], 0)              # oletus: pois
+
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
         for cfg, msg in [("[17]\nvolume = 1\n", r"tuntematon osio \[17\]"),
@@ -265,7 +290,16 @@ class Mid2cTest(unittest.TestCase):
                          ("[2]\nring_mix = -1\n", r"ring_mix = -1 ei ole välillä"),
                          ("[song]\nreverb = 2\n", r"reverb = 2 ei ole välillä"),
                          ("[song]\nroom = -0.1\n", r"room = -0.1 ei ole välillä"),
-                         ("[2]\nroom = 0.5\n", r"\[2\] tuntematon asetus room")]:
+                         ("[2]\nroom = 0.5\n", r"\[2\] tuntematon asetus room"),
+                         ("[song]\nframe_rate = 5\n", r"frame_rate = 5: 0 \(ei\) tai 10–400"),
+                         ("[song]\nframe_rate = 500\n", r"frame_rate = 500 ei ole välillä"),
+                         ("[song]\nframe_rate = 50\nframe_events = 2\n", r"frame_events = 2 ei ole välillä"),
+                         ("[song]\nframe_rate = 50\nframe_events = 0.5\n", r"frame_events = 0.5: 0 tai 1"),
+                         ("[song]\nframe_events = 1\n", r"frame_events tarvitsee ruututilan"),
+                         ("[2]\nframe = 2\n", r"\[2\] frame = 2 ei ole välillä"),
+                         ("[2]\nframe = 0.5\n", r"\[2\] frame = 0.5: 0 tai 1"),
+                         ("[2]\nframe_rate = 50\n", r"\[2\] tuntematon asetus frame_rate"),
+                         ("[song]\nframe = 0\n", r"\[song\] tuntematon asetus frame")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)
@@ -458,6 +492,26 @@ class RenderTest(unittest.TestCase):
                 p = self.render("--reverb", bad)
                 self.assertNotEqual(p.returncode, 0)
                 self.assertIn("--reverb", p.stdout)
+
+    def test_frame_options(self):
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("[1]\ntremolo = 0.8\ntremolo_rate = 7\n")
+        smooth = os.path.join(self.dir, "tasainen.wav")
+        framed = os.path.join(self.dir, "ruudut.wav")
+        self.assertEqual(self.render("-o", smooth).returncode, 0)
+        p = self.render("-o", framed, "--frame-rate", "50", "--frame-events")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("[song] frame_rate = 50.0, frame_events = 1", p.stdout)
+        with open(smooth, "rb") as a, open(framed, "rb") as b:
+            self.assertNotEqual(a.read(), b.read())
+        for bad in ("5", "500", "PAL"):
+            with self.subTest(frame_rate=bad):
+                p = self.render("--frame-rate", bad)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("--frame-rate", p.stdout)
+        p = self.render("--frame-events")                            # ilman ruututaajuutta
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("frame_events tarvitsee ruututilan", p.stdout)
 
     @unittest.skipUnless(shutil.which("lame") or shutil.which("ffmpeg"), "ei lamea eikä ffmpegiä")
     def test_mp3(self):

@@ -7,7 +7,9 @@
  * rummut. Suodatin omalla verhokäyrällään, detune, sub-oskillaattori,
  * saturaatio, SID-temput (rengasmodulaatio, hard sync, arpeggio, glide),
  * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
- * (patarummut), master-kaiku, eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi, taivutus, pitopedaali.
+ * (patarummut), master-kaiku, ruututila (SID-tyyliset porrastetut
+ * modulaatiot), eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi,
+ * taivutus, pitopedaali.
  * Ei riippuvuuksia (vain libm), ei muistinvarausta soiton aikana.
  *
  * Käyttö:  Mds m; mds_init(&m, 44100, 1); mds_play(&m, music_find("kappale"));
@@ -66,6 +68,7 @@ typedef struct {
     float   tremolo, tremolo_rate;   /* voimakkuuden vaihtelu 0..1 ja nopeus (Hz) */
     float   ring_mix;          /* 0..1: rengasmodulaation osuus (1 = vain moduloitu, SID) */
     float   reverb;            /* 0..1: lähetys master-kaikuun (kerrotaan CC 91 / 127:llä) */
+    uint8_t frame_off;         /* 1 = ei ruututilaa: modulaatiot tasaisina, vaikka kappaleessa on frame_rate */
 } MusicInstrument;
 
 typedef struct {
@@ -80,6 +83,7 @@ typedef struct {
     int               nprog;
     float             reverb;     /* 0..1: master-kaiun määrä (0 = pois) */
     float             room, damping;   /* 0..1: tilan koko, diskantin vaimeneminen */
+    float             frame_rate; /* Hz: ruututila, modulaatiot porrastuvat kuin C64-soittorutiinissa (0 = pois) */
 } MusicSong;
 
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } MdsBiquad;
@@ -118,6 +122,9 @@ typedef struct {
     float    arp_rate;                       /* Hz */
     float    trem, trem_rate, ring_mix;      /* tremolo (syvyys, Hz), rengasmodulaation osuus */
     uint8_t  comp;                           /* rummun osa (note = rummun nuotti): uudelleenlyönti */
+    uint8_t  framed, fedge;                  /* ruututilassa; ruutu vaihtui tällä näytteellä */
+    uint32_t frames;                         /* ruutuja nuotin alusta */
+    float    tq;                             /* porrastettu aika (s) = frames / frame_rate */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;
@@ -139,6 +146,7 @@ typedef struct {
     uint8_t  dnote, dcomp;                   /* lyötävä rumpu ja sen seuraava osa */
     float    rvcc[16];                       /* CC 91 / 127: kanavan kaikulähetyksen kerroin */
     MdsReverb rv;
+    float    frame_len, frame_acc;           /* ruututila: näytteitä ruudussa, kertymä */
 } Mds;
 
 void mds_init(Mds *m, int rate, uint32_t seed);
