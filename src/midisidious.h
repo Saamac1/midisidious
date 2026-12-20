@@ -5,7 +5,8 @@
  * MIDI -> C-data, ks. music.h). Soitin laskee äänet itse: pulssi (PWM:llä),
  * kolmio, saha, sini, kohina ja kohinasta ja pudottavista sävelistä lasketut
  * rummut. Suodatin omalla verhokäyrällään, detune, sub-oskillaattori,
- * saturaatio, SID-temput (rengasmodulaatio, hard sync, arpeggio, glide),
+ * saturaatio, 2-operaattorinen FM (myös SID-aaltoihin), SID-temput
+ * (rengasmodulaatio, hard sync, arpeggio, glide),
  * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
  * (patarummut), master-kaiku, ruututila (SID-tyyliset porrastetut
  * modulaatiot), eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi,
@@ -69,6 +70,11 @@ typedef struct {
     float   ring_mix;          /* 0..1: rengasmodulaation osuus (1 = vain moduloitu, SID) */
     float   reverb;            /* 0..1: lähetys master-kaikuun (kerrotaan CC 91 / 127:llä) */
     uint8_t frame_off;         /* 1 = ei ruututilaa: modulaatiot tasaisina, vaikka kappaleessa on frame_rate */
+    float   fm_ratio;          /* FM: modulaattorin taajuus × sävel (ei-kokonaisluku = kellot) */
+    float   fm_index;          /* modulaatioindeksi (0 = ei FM:ää) */
+    float   fm_env, fm_decay;  /* lisäindeksiä nuotin alussa, laskee tässä ajassa (s, -60 dB); < 0: nousee */
+    float   fm_vel;            /* lisäindeksiä täydellä voimakkuudella */
+    float   fm_feedback;       /* 0..1: modulaattori itseensä (sini -> saha) */
 } MusicInstrument;
 
 typedef struct {
@@ -125,6 +131,9 @@ typedef struct {
     uint8_t  framed, fedge;                  /* ruututilassa; ruutu vaihtui tällä näytteellä */
     uint32_t frames;                         /* ruutuja nuotin alusta */
     float    tq;                             /* porrastettu aika (s) = frames / frame_rate */
+    uint8_t  fm;                             /* FM käytössä */
+    float    pfm, fm_y1, fm_y2;              /* modulaattorin vaihe ja kaksi edellistä arvoa (takaisinkytkentä) */
+    float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;

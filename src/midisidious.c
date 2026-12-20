@@ -143,16 +143,28 @@ static void filter_update(Mds *m, MdsVoice *v, float t)
     biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
-/* yksi oskillaattori; sync > 0: orja (sync × taajuus) nollautuu, kun isäntä pm kiertää */
-static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw)
+/* FM-indeksi: perusindeksi + verho, rajattuna Carsonin säännöllä (ei sivuääniä Nyquistin yli) */
+static void fm_update(MdsVoice *v, float t)
+{
+    float i = v->fm_base;
+    if (v->fm_envi != 0.0f && v->fm_dec > 0.0f && t < v->fm_dec)
+        i += v->fm_envi * powf(ENV_FLOOR, t / v->fm_dec);
+    v->fm_i = i < 0.0f ? 0.0f : i > v->fm_imax ? v->fm_imax : i;
+}
+
+static float frac(float x) { return x - floorf(x); }
+
+/* yksi oskillaattori; off: FM:n vaihesiirto (kierroksia);
+   sync > 0: orja (sync × taajuus) nollautuu, kun isäntä pm kiertää */
+static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw, float off)
 {
     if (v->sync <= 0.0f) {
-        float x = osc(v->wave, *ph, dt, pw);
+        float x = osc(v->wave, off != 0.0f ? frac(*ph + off) : *ph, dt, pw);
         *ph = advance(*ph, dt);
         return x;
     }
     float ds = dt * v->sync_r;
-    float x = osc(v->wave, *ph, ds, pw);
+    float x = osc(v->wave, off != 0.0f ? frac(*ph + off) : *ph, ds, pw);
     *pm += dt;
     if (*pm >= 1.0f) { *pm -= 1.0f; *ph = *pm * v->sync_r; *ph -= floorf(*ph); }
     else *ph = advance(*ph, ds);
@@ -172,6 +184,7 @@ static float voice_sample(Mds *m, MdsVoice *v)
             if (v->sync_r < 1.0f) v->sync_r = 1.0f;
         }
         if (v->ftype) filter_update(m, v, mt);
+        if (v->fm) fm_update(v, mt);
     }
     float f = v->f0;
     if (v->wave == W_NOISE) {
@@ -188,11 +201,19 @@ static float voice_sample(Mds *m, MdsVoice *v)
             if (pw < .02f) pw = .02f;
             if (pw > .98f) pw = .98f;
         }
+        float off = 0.0f;
+        if (v->fm) {                           /* FM: modulaattori siirtää kantajan vaihetta */
+            float y = sinf(2.0f * PI * v->pfm + v->fm_fb * (v->fm_y1 + v->fm_y2) * .5f);
+            v->fm_y2 = v->fm_y1;
+            v->fm_y1 = y;
+            v->pfm = advance(v->pfm, f * v->fm_ratio / (float)m->rate);
+            off = v->fm_i * y * (1.0f / (2.0f * PI));
+        }
         if (v->det > 1.0f) {                   /* detune: kaksi oskillaattoria ±detune/2, sama teho */
             float dt1 = f / v->det / (float)m->rate, dt2 = f * v->det / (float)m->rate;
-            x = (osc_run(v, &v->ph, &v->pm, dt1, pw) + osc_run(v, &v->ph2, &v->pm2, dt2, pw)) * .70711f;
+            x = (osc_run(v, &v->ph, &v->pm, dt1, pw, off) + osc_run(v, &v->ph2, &v->pm2, dt2, pw, off)) * .70711f;
         } else {
-            x = osc_run(v, &v->ph, &v->pm, f / (float)m->rate, pw);
+            x = osc_run(v, &v->ph, &v->pm, f / (float)m->rate, pw, off);
         }
     }
     if (v->ring > 0.0f) {                      /* rengasmodulaatio: kerrotaan kanttiaallolla */
@@ -450,6 +471,17 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->sync = v->sync_r = in->sync;
         v->sync_env = in->sync_env;
         v->sync_dec = in->sync_decay;
+    }
+    if ((in->fm_index > 0.0f || in->fm_env != 0.0f || in->fm_vel > 0.0f) && in->wave != MUS_NOISE) {
+        v->fm = 1;                                           /* FM: 2 operaattoria (OPL2-tyyli) */
+        v->fm_ratio = in->fm_ratio > 0.0f ? in->fm_ratio : 1.0f;
+        v->fm_base = in->fm_index + in->fm_vel * vel;
+        v->fm_envi = in->fm_env;
+        v->fm_dec = in->fm_decay;
+        v->fm_fb = 1.5f * in->fm_feedback;
+        float lim = (.45f * (float)m->rate - v->fbase) / (v->fm_ratio * v->fbase) - 1.0f;
+        v->fm_imax = lim > 0.0f ? lim : 0.0f;
+        fm_update(v, 0.0f);
     }
     if (in->filter > MUS_FILTER_NONE && in->filter <= MUS_FILTER_BAND) {   /* soittimen suodatin */
         v->filtered = 1;

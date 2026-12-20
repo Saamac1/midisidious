@@ -859,6 +859,100 @@ static void test_frame_mode(void)
     CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 441 * 30) == 0);
 }
 
+/* FM: soittaa yhden nuotin soittimella in, nopeudella vel, puskuriin out (1 s, 44,1 kHz) */
+static void play_fm(const MusicInstrument *in, int note, int vel, float fr, float *out)
+{
+    static MusicEvent ev[3];
+    ev[0] = (MusicEvent){ 0, MEV_ON, 0, (uint8_t)note, (uint8_t)vel };
+    ev[1] = (MusicEvent){ 900, MEV_OFF, 0, (uint8_t)note, 0 };
+    ev[2] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
+    MusicSong song = test_song();
+    song.ev = ev; song.count = 3;
+    song.inst[0] = *in;
+    play_framed(&song, fr, 44100, out, 44100);
+}
+
+static MusicInstrument fm_inst(int wave, float ratio, float index)
+{
+    MusicInstrument in = plain(wave);
+    in.fm_ratio = ratio; in.fm_index = index; in.fm_decay = .5f;
+    return in;
+}
+
+static void test_fm(void)
+{
+    /* FM pois (indeksi 0): bitilleen sama kuin ennen, sinillä ja pulssilla */
+    for (int w = 0; w < 2; w++) {
+        int wave = w ? MUS_PULSE : MUS_SINE;
+        MusicInstrument a = plain(wave), b = fm_inst(wave, 3, 0);
+        play_fm(&a, 69, 127, 0, abuf);
+        play_fm(&b, 69, 127, 0, fbuf);
+        CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
+    }
+    /* indeksi kirkastaa; ratio 1 ja pieni indeksi: perustaajuus säilyy (ikkunat 4 jaksoa = 401 näytettä) */
+    MusicInstrument in = plain(MUS_SINE);
+    play_fm(&in, 69, 127, 0, abuf);
+    double b0 = brightness(abuf, 8820, 9221);
+    in = fm_inst(MUS_SINE, 1, 2);
+    play_fm(&in, 69, 127, 0, fbuf);
+    double b2 = brightness(fbuf, 8820, 9221);
+    CHECK(b2 > 2 * b0);
+    CHECK(all_finite(fbuf, 44100));
+    in = fm_inst(MUS_SINE, 1, .5f);
+    play_fm(&in, 69, 127, 0, fbuf);
+    double z = zc_window(fbuf, 4410, 30000, 44100);
+    CHECK(z > 425 && z < 455);
+    /* indeksin verho: > 0 tummenee ajan myötä, < 0 kirkastuu (vaski) */
+    in = fm_inst(MUS_SINE, 1, 0);
+    in.fm_env = 4; in.fm_decay = .3f;
+    play_fm(&in, 69, 127, 0, fbuf);
+    CHECK(brightness(fbuf, 882, 1283) > 2 * brightness(fbuf, 26460, 26861));
+    in = fm_inst(MUS_SINE, 1, 3);
+    in.fm_env = -3; in.fm_decay = .3f;
+    play_fm(&in, 69, 127, 0, fbuf);
+    CHECK(brightness(fbuf, 10, 411) * 2 < brightness(fbuf, 26460, 26861));   /* indeksi nousee nopeasti */
+    /* voimakkuus kirkastaa (fm_vel), takaisinkytkentä kirkastaa */
+    in = fm_inst(MUS_SINE, 1, 0);
+    in.fm_vel = 3;
+    play_fm(&in, 69, 127, 0, abuf);
+    play_fm(&in, 69, 40, 0, fbuf);
+    CHECK(brightness(abuf, 8820, 9221) > 1.5 * brightness(fbuf, 8820, 9221));
+    in = fm_inst(MUS_SINE, 1, 1);
+    play_fm(&in, 69, 127, 0, abuf);
+    in.fm_feedback = 1;
+    play_fm(&in, 69, 127, 0, fbuf);
+    CHECK(brightness(fbuf, 8820, 9221) > 1.05 * brightness(abuf, 8820, 9221));   /* vain modulaattoriin */
+    CHECK(all_finite(fbuf, 44100));
+    /* Carsonin raja: C8 (4186 Hz), ratio 4 -> sivuäänet Nyquistin yli -> indeksi 0 = pelkkä sini */
+    in = plain(MUS_SINE);
+    play_fm(&in, 108, 127, 0, abuf);
+    in = fm_inst(MUS_SINE, 4, 20);
+    play_fm(&in, 108, 127, 0, fbuf);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
+    /* SID–FM-hybridi: pulssi + FM eroaa pulssista; detune ja sync FM:n kanssa */
+    in = plain(MUS_PULSE);
+    play_fm(&in, 57, 127, 0, abuf);
+    in = fm_inst(MUS_PULSE, 2, 1);
+    play_fm(&in, 57, 127, 0, fbuf);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) != 0);
+    CHECK(all_finite(fbuf, 44100));
+    in.detune = 10;
+    play_fm(&in, 57, 127, 0, fbuf);
+    CHECK(all_finite(fbuf, 44100) && win_rms(fbuf, 4410, 30000) > 1e-3);
+    in = fm_inst(MUS_SAW, 1.5f, 1);
+    in.sync = 2;
+    play_fm(&in, 57, 127, 0, fbuf);
+    CHECK(all_finite(fbuf, 44100) && win_rms(fbuf, 4410, 30000) > 1e-3);
+    /* ruututila: indeksi porrastuu, kirkkaus pysyy ruudun ajan (ruutu 5: 4409..5291) */
+    in = fm_inst(MUS_SINE, 1, 0);
+    in.fm_env = 4; in.fm_decay = 1;
+    play_fm(&in, 69, 127, 50, fbuf);
+    double c1 = brightness(fbuf, 4420, 4821), c2 = brightness(fbuf, 4851, 5252);
+    double c3 = brightness(fbuf, 5300, 5701);
+    CHECK(fabs(c1 / c2 - 1) < .05);
+    CHECK(c3 < c2 * .97);                            /* porras: indeksi 2,0 -> 1,75 */
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -938,6 +1032,7 @@ int main(void)
     test_programs_and_kits();
     test_reverb();
     test_frame_mode();
+    test_fm();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

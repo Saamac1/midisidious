@@ -57,6 +57,7 @@ def write_mid(data, cfg=None):
     return f.name
 
 
+FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f"   # c_inst: FM pois (oletus)
 TEMPO_120 = b"\xff\x51\x03\x07\xa1\x20"            # 500 000 us / neljännes
 TEMPO_60 = b"\xff\x51\x03\x0f\x42\x40"             # 1 000 000 us
 
@@ -156,7 +157,7 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(song["insts"][1]["drive"], .3)             # 33 = sormibasso: saturaatio oletuksena
         self.assertEqual(song["insts"][2]["drive"], 0)
         self.assertIn("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f, MUS_KIT_STANDARD, "
-                      "0.000f, 5.00f, 1.000f, 0.500f, 0}", mid2c.c_inst(i))
+                      "0.000f, 5.00f, 1.000f, 0.500f, 0, %s}" % FM_OFF, mid2c.c_inst(i))
         out = write_tmp("", ".c")
         self.paths.append(out)
         mid2c.write_c([song], out)
@@ -217,9 +218,9 @@ class Mid2cTest(unittest.TestCase):
                         self.assertTrue(lo <= v <= hi, (k, v))
                 self.assertTrue(set(mid2c.GM_PROGRAM.get(p, {})) <= mid2c.CHANNEL_KEYS)
                 mid2c.c_inst(i)
-        glock, organ, trem = (mid2c.default_instrument(p, 0) for p in (9, 19, 44))
-        self.assertGreater(glock["ring"], 0)                         # kellot: rengasmodulaatio …
-        self.assertLess(glock["ring_mix"], 1)                        # … perussävel säilyy
+        box, organ, trem = (mid2c.default_instrument(p, 0) for p in (10, 19, 44))
+        self.assertGreater(box["ring"], 0)                           # soittorasia: rengasmodulaatio …
+        self.assertLess(box["ring_mix"], 1)                          # … perussävel säilyy
         self.assertGreater(organ["sub"], 0)
         self.assertGreater(trem["tremolo"], 0)
         self.assertGreater(mid2c.default_instrument(81, 0)["sync"], 0)   # saha-lead: sync
@@ -253,8 +254,8 @@ class Mid2cTest(unittest.TestCase):
                                           (60, "MEV_OFF", 1, 62, 0),       # 60 osuu ruutuun
                                           (70, "MEV_OFF", 2, 64, 0)])
         self.assertEqual(song["length"], 70)
-        self.assertTrue(mid2c.c_inst(song["insts"][2]).endswith(", 1}"))  # frame_off
-        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 0}"))
+        self.assertTrue(mid2c.c_inst(song["insts"][2]).endswith(", 1, %s}" % FM_OFF))  # frame_off
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 0, %s}" % FM_OFF))
         out = write_tmp("", ".c")
         self.paths.append(out)
         mid2c.write_c([song], out)
@@ -263,6 +264,26 @@ class Mid2cTest(unittest.TestCase):
         modulated = self.convert(data, "[song]\nframe_rate = 60\n")     # ilman frame_eventsiä: ajat ennallaan
         self.assertEqual([e[0] for e in modulated["events"]], [7, 7, 12, 25, 60, 70])
         self.assertEqual(self.convert(data)["frame_rate"], 0)              # oletus: pois
+
+    def test_fm(self):
+        data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
+        cfg = ("[1]\nwave = fm\nfm_ratio = 3.5\nfm_index = 2\nfm_env = -1.5\nfm_decay = 0.2\n"
+               "fm_vel = 1\nfm_feedback = 0.25\n[2]\nwave = pulse25\nfm_index = 1\n")
+        insts = self.convert(data, cfg)["insts"]
+        c = mid2c.c_inst(insts[0])
+        self.assertTrue(c.startswith("{MUS_SINE, "))                        # fm = sinikantaja
+        self.assertTrue(c.endswith(", 0, 3.5000f, 2.000f, -1.500f, 0.2000f, 1.000f, 0.250f}"), c)
+        self.assertTrue(mid2c.c_inst(insts[1]).startswith("{MUS_PULSE, "))   # SID–FM-hybridi
+        self.assertEqual((insts[1]["fm_index"], insts[1]["fm_ratio"]), (1, 1))
+        self.assertEqual(insts[2]["fm_index"], 0)                           # oletus: ei FM:ää
+        for p in (4, 5, 9, 12, 14, 39, 61, 98, 112):                        # GM-pankin FM-soittimet
+            with self.subTest(program=p):
+                i = mid2c.default_instrument(p, 0)
+                self.assertEqual(i["wave"], "fm")
+                self.assertGreater(i["fm_index"] + i["fm_env"] + i["fm_vel"], 0)
+                self.assertEqual(i["ring"], 0)
+        self.assertEqual(mid2c.default_instrument(38, 0)["fm_index"], 0)    # SID-basso säilyy
+        self.assertEqual(mid2c.default_instrument(0, 9)["fm_index"], 0)     # rummut
 
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
@@ -299,7 +320,11 @@ class Mid2cTest(unittest.TestCase):
                          ("[2]\nframe = 2\n", r"\[2\] frame = 2 ei ole välillä"),
                          ("[2]\nframe = 0.5\n", r"\[2\] frame = 0.5: 0 tai 1"),
                          ("[2]\nframe_rate = 50\n", r"\[2\] tuntematon asetus frame_rate"),
-                         ("[song]\nframe = 0\n", r"\[song\] tuntematon asetus frame")]:
+                         ("[song]\nframe = 0\n", r"\[song\] tuntematon asetus frame"),
+                         ("[2]\nfm_ratio = 0\n", r"fm_ratio = 0 ei ole välillä"),
+                         ("[2]\nfm_index = 25\n", r"fm_index = 25 ei ole välillä"),
+                         ("[2]\nfm_feedback = 2\n", r"fm_feedback = 2 ei ole välillä"),
+                         ("[song]\nfm_index = 1\n", r"\[song\] tuntematon asetus fm_index")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)

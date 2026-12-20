@@ -12,6 +12,11 @@ musiikkimoottoriksi.
 - **Alataajuudet:** sub-oskillaattori (sini oktaavia alempana), saturaatio
   (`drive`), koko kappaleen bassokorostus (`[song] bass`) ja bassorumpu,
   jossa on pitkä matala runko ja erillinen isku.
+- **FM-synteesi** (2 operaattoria, OPL2-tyyli): modulaattori siirtää kantajan
+  vaihetta, indeksillä oma verho ja voimakkuusseuranta, takaisinkytkentä.
+  `wave = fm` on klassinen FM-sini; `fm_index` millä tahansa aallolla tekee
+  SID–FM-hybridin (pulssi, saha, kolmio). Indeksi rajataan Carsonin
+  säännöllä, joten korkeat nuotit eivät laskostu.
 - **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
   (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
 - **Ruututila** (`[song] frame_rate = 50`): vibrato, PWM, tremolo, arpeggio,
@@ -89,8 +94,11 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
 -pankista, jonka jokainen soitin on tehty SID-tyyliin (`GM_FAMILY`,
 `GM_TONE` ja `GM_PROGRAM` tiedostossa `tools/mid2c.py`):
 
-- kellot ja metallit (celesta, kellopeli, putkikellot, vibrafoni, kalimba …):
-  rengasmodulaatio, jossa perussävel säilyy (`ring_mix`)
+- FM: sähköpianot (Rhodes, FM-piano), celesta, kellopeli, vibrafoni, marimba,
+  putkikellot, kristalli ja kulkuset, FM-basso (syntikkabasso 2) ja vaskisektio
+  (indeksi nousee attackin mukana)
+- muut metallit (soittorasia, ksylofoni, kalimba …): rengasmodulaatio, jossa
+  perussävel säilyy (`ring_mix`)
 - bassot: pulssi tai saha, resonoiva suodatin verhokäyrällä, sub ja
   saturaatio; syntikkabassot klassisina SID-bassoina
 - urut: sub ja detune, rock-urut leslie-tremololla; kirkkourut täyteläiset
@@ -151,6 +159,22 @@ glide = 0.05
 [5]
 wave = pulse12
 arp = 25
+[6]
+# FM-sähköpiano: kirkas isku, joka pehmenee; kova lyönti kirkkaampi
+wave = fm
+fm_index = 0.5
+fm_env = 2.7
+fm_decay = 0.4
+fm_vel = 2
+# loiva alipäästö FM:n perään: ylin sähinä pois, isku säilyy
+filter = low
+cutoff = 3500
+filter_key = 0.5
+[7]
+# SID–FM-hybridi: pulssi, jonka vaihetta FM heiluttaa (kellomainen, karhea)
+wave = pulse25
+fm_ratio = 3.5
+fm_index = 1.2
 [program 20]
 # kirkkourut kaikilla kanavilla
 detune = 10
@@ -163,7 +187,7 @@ kit = orchestra
 
 | Avain | Arvo |
 | --- | --- |
-| `wave` | `pulse50` (= `square`), `pulse25`, `pulse12`, `triangle`, `saw`, `sine`, `noise`, `drums` |
+| `wave` | `pulse50` (= `square`), `pulse25`, `pulse12`, `triangle`, `saw`, `sine`, `fm` (sini kantajana FM:lle), `noise`, `drums` |
 | `attack`, `decay`, `release` | sekunteja |
 | `sustain` | taso 0–1 |
 | `volume` | 0–4 (kanava tai `[song]`) |
@@ -195,6 +219,11 @@ kit = orchestra
 | `frame_rate` (`[song]`) | Hz: ruututila, 0 = pois (oletus) tai 10–400 (50 PAL, 60 NTSC, 100–200 multispeed). Modulaatiot porrastuvat ruutuihin nuotin alusta; arpeggion askel on kokonainen määrä ruutuja (`arp = 50` ruudulla 50 = 1 ruutu/nuotti). ADSR pysyy tasaisena kuten SID:llä |
 | `frame_events` (`[song]`) | 0/1: ruututilan kanavien nuotit ja ohjaimet seuraavaan ruutuun (ajoitus heittää enintään yhden ruudun); ruutua lyhyempi nuotti soi yhden ruudun |
 | `frame` | 0/1: kanava tai soitin ruututilassa (oletus 1); `frame = 0` pitää esim. jouset tasaisina |
+| `fm_index` | 0–20: FM:n modulaatioindeksi; mitä suurempi, sitä kirkkaampi (0 = ei FM:ää, oletus). Toimii kaikilla aalloilla paitsi kohinalla |
+| `fm_ratio` | 0,0625–32: modulaattorin taajuus × sävel (oletus 1). Kokonaisluku harmoninen (basso, vaski, urut), muu epäharmoninen (kellot: 1,41, 3,5) |
+| `fm_env`, `fm_decay` | -20–20 lisäindeksiä nuotin alussa, laskee ajassa 0–10 s (-60 dB, oletus 0,5). Positiivinen = kirkas isku (piano, basso), negatiivinen = indeksi nousee (vaski) |
+| `fm_vel` | 0–10: lisäindeksiä täydellä voimakkuudella (kova lyönti kirkkaampi) |
+| `fm_feedback` | 0–1: modulaattori moduloi itseään (sini -> saha, karheampi) |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.
 
