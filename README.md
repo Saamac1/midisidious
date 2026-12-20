@@ -6,11 +6,31 @@ musiikkimoottoriksi.
 
 - **Äänet:** pulssi (12,5/25/50 %, SID-tyylinen pulssinleveyden vaihtelu),
   kolmio, saha, sini ja kohina; PolyBLEP vähentää laskostumista.
+- **Sointi:** suodatin (ali-, yli- tai kaistanpäästö, resonanssi) omalla
+  verhokäyrällään, voimakkuus- ja sävelkorkeusseurannalla; detune (kaksi
+  hieman epävireistä oskillaattoria); eksponentiaaliset decay ja release.
+- **Alataajuudet:** sub-oskillaattori (sini oktaavia alempana), saturaatio
+  (`drive`), koko kappaleen bassokorostus (`[song] bass`) ja bassorumpu,
+  jossa on pitkä matala runko ja erillinen isku.
+- **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
+  (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
+- **Master-kaiku** (Freeverb): kanavakohtainen lähetys (`reverb`, CC 91),
+  ei bassoa kaikuun (alle 200 Hz leikataan), stereo. Oletuksena pois;
+  `[song] reverb = 0.3` kytkee. Puskurit ovat kiinteitä (noin 110 kt
+  `Mds`-rakenteessa, mitoitettu 48 kHz:lle); `-DMDS_REVERB=0` jättää kaiun
+  pois kokonaan.
 - **Rummut** lasketaan kohinasta ja pudottavista sävelistä: bassorumpu,
   virveli, hi-hatit, symbaalit, ride, tomit ja taputus (GM-kanava 10).
+  GS-orkesterisetti (rumpukanavan soitin 49): patarummut 41–53 oikeilla
+  sävelkorkeuksilla, konserttibassorumpu, -virveli ja -symbaalit,
+  kastanjetit. Saman rummun uusi lyönti herättää soivan äänen uudelleen,
+  joten pärinät eivät kuluta ääniä.
 - **MIDI:** nuotit, voimakkuus (CC 7, 11), panorointi (CC 10), pitopedaali
-  (CC 64), kaikki pois (CC 120, 121, 123), taivutus (±2 puolisävelaskelta),
-  tempomuutokset. ADSR-verhokäyrät ja vibrato soittimittain.
+  (CC 64), kaikulähetys (CC 91), kaikki pois (CC 120, 121, 123), taivutus (±2 puolisävelaskelta),
+  tempomuutokset, soitinvaihdot kesken kappaleen (soivat nuotit jatkavat
+  vanhalla soittimella). ADSR-verhokäyrät ja vibrato soittimittain. Attack nousee
+  lineaarisesti, decay ja release laskevat eksponentiaalisesti -60 dB:iin
+  annetussa ajassa.
 - **Kappaleet** muunnetaan käännösvaiheessa C-dataksi (`tools/mid2c.py`),
   LZ-pakattuina; `music_init()` purkaa ne käynnistyksessä.
 
@@ -20,6 +40,15 @@ musiikkimoottoriksi.
     make test            # yksikkötestit (C ja Python)
     make kuuntele        # songs/merimies.mid WAV-tiedostoksi ja soitto (macOS: afplay)
     make kuuntele KAPPALE=nimi
+
+Mikä tahansa MIDI suoraan WAV- tai MP3-tiedostoksi (asetukset luetaan
+MIDIn vierestä, `KAPPALE.mid.himmeli.cfg`):
+
+    tools/render.py kappale.mid                  # -> kappale.wav
+    tools/render.py kappale.mid --mp3            # -> kappale.mp3 (lame tai ffmpeg)
+    tools/render.py kappale.mid -o ulos.mp3 --cfg oma.cfg --level 0.08
+    tools/render.py kappale.mid --reverb 0.3 --room 0.8 --mp3   # kaiku; muut asetukset säilyvät
+    make renderoi MIDI=kappale.mid ULOS=ulos.mp3
 
 Tarvitaan C99-kääntäjä ja Python 3 (vain vakiokirjasto).
 
@@ -49,15 +78,43 @@ Soitin ei ole säieturvallinen: lukitse kutsut, jos soitat äänisäikeessä.
 
 ## Soittimet: KAPPALE.mid.himmeli.cfg
 
-Soittimet ovat kanavittain. Oletus tulee kanavan ensimmäisestä
-soitinvaihdosta General MIDI -ryhmän mukaan (basso = kolmio, urut = kantti,
-jouset = saha …), kanava 10 on rummut. MIDI-tiedoston viereen voi kirjoittaa
-INI-tiedoston, joka korvaa oletukset. Osio on MIDI-kanava 1–16, `[DEFAULT]`
-koskee kaikkia kanavia paitsi rumpukanavaa 10, `[song]` koko kappaletta:
+Jokaisella kanavan ja soittimen yhdistelmällä on oma soitin, joten
+soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
+-pankista, jonka jokainen soitin on tehty SID-tyyliin (`GM_FAMILY`,
+`GM_TONE` ja `GM_PROGRAM` tiedostossa `tools/mid2c.py`):
+
+- kellot ja metallit (celesta, kellopeli, putkikellot, vibrafoni, kalimba …):
+  rengasmodulaatio, jossa perussävel säilyy (`ring_mix`)
+- bassot: pulssi tai saha, resonoiva suodatin verhokäyrällä, sub ja
+  saturaatio; syntikkabassot klassisina SID-bassoina
+- urut: sub ja detune, rock-urut leslie-tremololla; kirkkourut täyteläiset
+- puhaltimet, kuorot ja padit: pulssinleveyden vaihtelu; klarinetti
+  kanttina (parittomat yläsävelet)
+- leadit: saha-lead syncillä, kvintti-lead rengasmodulaatiolla
+- jouset: tremolojouset tremololla; pizzicato, harppu ja patarummut
+  näppäiltyinä tai lyötyinä, vaikka GM laskee ne jousiin
+- särökitarat saturaatiolla, cembalo ja clavinet kapealla pulssilla
+
+Pankinvalintaa (CC 0/32) ei käytetä: GM-numeron variaatio soi GM-soittimena,
+ja sen voi korjata osiolla `[program P]`. Kanava 10 on rummut; sen soitin valitsee
+setin (49 = orkesterisetti, muut = vakiosetti).
+
+MIDI-tiedoston viereen voi kirjoittaa INI-tiedoston, joka korvaa oletukset.
+Osiot pienimmästä tärkeimpään (myöhempi voittaa):
+
+| Osio | Koskee |
+| --- | --- |
+| `[DEFAULT]` | kaikkia kanavia paitsi rumpukanavaa 10 |
+| `[program P]` | GM-soitinta P (1–128, esim. 49 = String Ensemble 1) kaikilla kanavilla paitsi 10 |
+| `[N]` | kanavaa N (1–16), kaikkia sen soittimia |
+| `[N program P]` | kanavaa N soittimella P |
+| `[song]` | koko kappaletta (`volume`, `bass`, `reverb`, `room`, `damping`) |
 
 ```ini
 [song]
 volume = 0.8
+bass = 4
+reverb = 0.3
 [DEFAULT]
 release = 0.15
 [1]
@@ -66,6 +123,36 @@ transpose = -12
 vibrato = 15
 pwm = 0.12
 pwm_rate = 0.7
+[2]
+wave = saw
+filter = low
+cutoff = 600
+resonance = 2
+filter_env = 3
+filter_decay = 0.25
+detune = 12
+[3]
+wave = pulse25
+transpose = -12
+sub = 0.6
+drive = 0.4
+[4]
+wave = saw
+sync = 1.5
+sync_env = 2
+sync_decay = 0.25
+glide = 0.05
+[5]
+wave = pulse12
+arp = 25
+[program 20]
+# kirkkourut kaikilla kanavilla
+detune = 10
+[11 program 47]
+# kanavan 11 harppu
+wave = pulse25
+[10]
+kit = orchestra
 ```
 
 | Avain | Arvo |
@@ -78,6 +165,27 @@ pwm_rate = 0.7
 | `transpose` | puolisävelaskelia, -48…48 |
 | `vibrato`, `vibrato_rate` | senttejä, Hz |
 | `pwm`, `pwm_rate` | pulssinleveyden vaihtelu ± (0–0,45) ja nopeus (Hz), vain `pulse`-aalloilla; GM-lead-soittimilla oletuksena 0,15 / 0,8 Hz |
+| `filter` | `none`, `low`, `high`, `band` |
+| `cutoff` | rajataajuus, Hz (20–20000); C4:n kohdalla, jos `filter_key` > 0 |
+| `resonance` | Q, 0,5–10 (0,707 = ei korostusta) |
+| `filter_key` | 0–1: kuinka paljon rajataajuus seuraa sävelkorkeutta (1 = oktaavi oktaavilta) |
+| `filter_env`, `filter_decay` | rajataajuus nuotin alussa oktaaveina (-8…8), laskee `cutoff`iin ajassa `filter_decay` (s) |
+| `filter_vel` | oktaaveja lisää täydellä voimakkuudella (0–4): kovaa soitettu on kirkkaampi |
+| `detune` | senttejä (0–100): kaksi oskillaattoria ±detune/2, leveämpi ääni (ei kohinalle) |
+| `sub` | 0–1: siniaalto oktaavia alempana |
+| `drive` | 0–1: tanh-saturaatio ennen suodatinta; tuo bassoon yläsäveliä, jotka kuuluvat pienistäkin kaiuttimista (GM-basso: 0,35) |
+| `ring` | rengasmodulaatio (0–16): ääni kerrotaan kanttiaallolla, jonka taajuus on ring × sävel; metallinen, kellomainen (0 = ei) |
+| `sync` | hard sync: 0 (ei) tai 1–16; oskillaattori soi sync × sävel ja nollautuu sävelen tahdissa: sävelkorkeus pysyy, sointi kiristyy |
+| `sync_env`, `sync_decay` | syncin suhde nuotin alussa oktaaveina (-4…4), laskee `sync`iin ajassa `sync_decay` (s): klassinen sync-pyyhkäisy |
+| `arp` | Hz (0–60): kanavan soivat nuotit (enintään 8) nousevassa järjestyksessä yhdellä äänellä; pitopedaali pitää nuotit mukana |
+| `glide` | s (0–5): uusi nuotti liukuu kanavan edellisestä nuotista |
+| `ring_mix` | 0–1: rengasmodulaation osuus; 1 = SID (perussävel katoaa), pienempi säilyttää perussävelen (kellot) |
+| `tremolo`, `tremolo_rate` | voimakkuuden vaihtelu 0–1 ja nopeus (Hz) |
+| `kit` | rumpukanavalla `standard` tai `orchestra` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
+| `reverb` | 0–1: kanavan lähetys master-kaikuun; kerrotaan CC 91 / 127:llä (oletus 127). Oletus 0,5, bassot 0,2, yhtyeet 0,65, padit 0,75, rummut 0,25 |
+| `reverb` (`[song]`) | 0–1: master-kaiun määrä (0 = pois). 0,3 ≈ -11 dB kuivan alapuolella: luonnollinen sali |
+| `room`, `damping` (`[song]`) | 0–1: tilan koko (oletus 0,7) ja diskantin vaimeneminen hännässä (oletus 0,5) |
+| `bass` (`[song]`) | dB (-12…12): koko kappaleen alataajuuksien korostus, low shelf 100 Hz |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.
 

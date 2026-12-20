@@ -4,6 +4,9 @@ Ajetaan projektin juuresta. Vain Pythonin vakiokirjasto.
 """
 import os
 import random
+import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -103,7 +106,10 @@ class Mid2cTest(unittest.TestCase):
 
     def test_default_instruments_from_program(self):
         song = self.convert(midi([[(0, b"\xc0\x21"), (0, b"\xc2\x30"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
-        self.assertEqual(song["insts"][0]["wave"], "triangle")      # 33 = basso
+        bass = song["insts"][0]                                      # 33 = sormibasso: SID-basso
+        self.assertEqual((bass["wave"], bass["filter"]), ("pulse25", "low"))
+        self.assertGreater(bass["sub"], 0)
+        self.assertGreater(bass["drive"], 0)
         self.assertEqual(song["insts"][2]["wave"], "saw")           # 48 = jouset
         self.assertEqual(song["insts"][9]["wave"], "drums")         # kanava 10
         self.assertEqual(song["insts"][1]["wave"], "pulse25")       # ei soitinvaihtoa: piano
@@ -111,6 +117,11 @@ class Mid2cTest(unittest.TestCase):
         lead = self.convert(midi([[(0, b"\xc0\x50"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
         self.assertEqual(lead["insts"][0]["wave"], "square")        # 80 = lead …
         self.assertGreater(lead["insts"][0]["pwm"], 0)              # … pulssinleveys vaihtelee
+        strings = song["insts"][2]                                   # jouset: alipäästö ja detune
+        self.assertEqual(strings["filter"], "low")
+        self.assertGreater(strings["detune"], 0)
+        self.assertEqual(mid2c.default_instrument(32, 0)["filter"], "none")   # jazzbasso: ei suodatinta
+        self.assertEqual(song["insts"][9]["filter"], "none")        # rummut: ei suodatinta
 
     def test_cfg(self):
         cfg = ("[DEFAULT]\nrelease = 0.5\n[song]\nvolume = 0.7\n"
@@ -124,6 +135,110 @@ class Mid2cTest(unittest.TestCase):
         self.assertNotEqual(song["insts"][9]["release"], 0.5)
         self.assertEqual(song["volume"], 0.7)
 
+    def test_cfg_filter_and_detune(self):
+        cfg = ("[DEFAULT]\nfilter = none\n[1]\nfilter = band\ncutoff = 800\nresonance = 4\n"
+               "filter_key = 1\nfilter_env = -2\nfilter_decay = 0.5\nfilter_vel = 2\ndetune = 15\n")
+        song = self.convert(midi([[(0, b"\xc1\x30"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        i = song["insts"][0]
+        self.assertEqual([i[k] for k in mid2c.TONE_KEYS], ["band", 800, 4, 1, -2, .5, 2, 15])
+        self.assertEqual(song["insts"][1]["filter"], "none")        # DEFAULT ohittaa GM-oletuksen
+        self.assertIn("MUS_FILTER_BAND, 800.0f, 4.000f, 1.000f, -2.000f, 0.5000f, 2.000f, 15.00f, ",
+                      mid2c.c_inst(i))
+
+    def test_cfg_sid_and_bass(self):
+        cfg = ("[song]\nbass = 6\n[1]\nsub = 0.5\ndrive = 0.4\nring = 1.5\nsync = 2\nsync_env = 2\n"
+               "sync_decay = 0.2\narp = 20\nglide = 0.08\n")
+        song = self.convert(midi([[(0, b"\xc1\x21"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        i = song["insts"][0]
+        self.assertEqual([i[k] for k in mid2c.SID_KEYS], [.5, .4, 1.5, 2, 2, .2, 20, .08])
+        self.assertEqual(song["bass"], 6)
+        self.assertEqual(song["volume"], 1.0)
+        self.assertEqual(song["insts"][1]["drive"], .3)             # 33 = sormibasso: saturaatio oletuksena
+        self.assertEqual(song["insts"][2]["drive"], 0)
+        self.assertIn("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f, MUS_KIT_STANDARD, "
+                      "0.000f, 5.00f, 1.000f, 0.500f}", mid2c.c_inst(i))
+        out = write_tmp("", ".c")
+        self.paths.append(out)
+        mid2c.write_c([song], out)
+        with open(out, encoding="utf-8") as f:
+            self.assertIn("}, 6.00f, 0, 0, 0.000f, 0.700f, 0.500f},", f.read())   # bass, ei vaihtoja, ei kaikua
+
+    def test_program_changes(self):
+        # kanava 1: harppu (46) -> urut (19) -> harppu; kanava 2: pizzicato (45) ja jouset (48)
+        data = midi([[(0, b"\xc0\x2e"), (0, b"\xc1\x2d"), (0, b"\x90\x3c\x64"), (0, b"\x91\x40\x64"),
+                      (10, b"\x80\x3c\x00"), (0, b"\xc0\x13"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00"),
+                      (0, b"\xc0\x2e"), (0, b"\xc0\x2e"), (0, b"\x81\x40\x00"), (0, b"\xc1\x30"),
+                      (0, b"\x91\x40\x64"), (10, b"\x81\x40\x00")]])
+        cfg = "[program 20]\nvolume = 0.3\n[1 program 20]\npan = -0.5\n[2]\npan = 0.5\n"
+        song = self.convert(data, cfg)
+        insts, prog = song["insts"], song["prog"]
+        self.assertEqual(insts[0]["wave"], "triangle")               # harppu: näppäys
+        self.assertEqual(insts[0]["sustain"], 0)
+        self.assertEqual(insts[1]["sustain"], 0)                     # pizzicato
+        self.assertEqual(insts[1]["pan"], .5)
+        progs = [(e[2], e[3]) for e in song["events"] if e[1] == "MEV_PROGRAM"]
+        self.assertEqual(len(progs), 3)                              # sama soitin uudestaan ei ole vaihto
+        organ, harp, strings = (prog[i] for _, i in progs)
+        self.assertEqual((organ["wave"], organ["volume"], organ["pan"]), ("square", .3, -.5))
+        self.assertEqual(harp, insts[0])
+        self.assertEqual((strings["wave"], strings["sustain"], strings["pan"]), ("saw", .7, .5))
+        self.assertEqual(len(prog), 3)
+        on_after = [i for i, e in enumerate(song["events"]) if e[0] == 10 and e[1] == "MEV_ON"][0]
+        prog_at = [i for i, e in enumerate(song["events"]) if e[0] == 10 and e[1] == "MEV_PROGRAM"][0]
+        self.assertLess(prog_at, on_after)                            # vaihto ennen samanaikaista nuottia
+        out = write_tmp("", ".c")
+        self.paths.append(out)
+        mid2c.write_c([song], out)
+        with open(out, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("static const MusicInstrument SONG_PROG_0[3] = {", text)
+        self.assertIn(", SONG_PROG_0, 3, 0.000f, 0.700f, 0.500f},", text)
+
+    def test_drum_kits(self):
+        orch = self.convert(midi([[(0, b"\xc9\x30"), (0, b"\x99\x2b\x64"), (10, b"\x89\x2b\x00")]]))
+        self.assertEqual(orch["insts"][9]["kit"], "orchestra")
+        self.assertIn("MUS_KIT_ORCHESTRA, ", mid2c.c_inst(orch["insts"][9]))
+        std = self.convert(midi([[(0, b"\x99\x24\x64"), (10, b"\x89\x24\x00")]]), "[10]\nkit = orchestra\n")
+        self.assertEqual(std["insts"][9]["kit"], "orchestra")
+        self.assertEqual(std["insts"][9]["wave"], "drums")
+        sw = self.convert(midi([[(0, b"\xc9\x00"), (0, b"\x99\x24\x64"), (10, b"\xc9\x30"),
+                                 (0, b"\x99\x2b\x64"), (10, b"\x89\x2b\x00")]]),
+                          "[program 49]\nwave = saw\n")                # ei koske rumpukanavaa
+        self.assertEqual(sw["insts"][9]["kit"], "standard")
+        self.assertEqual([(p["wave"], p["kit"]) for p in sw["prog"]], [("drums", "orchestra")])
+
+    def test_gm_bank(self):
+        for p in range(128):                                         # jokainen soitin kelpaa C-dataksi
+            with self.subTest(program=p):
+                i = mid2c.default_instrument(p, 0)
+                for k, v in i.items():
+                    if k in mid2c.FLOAT_KEYS:
+                        lo, hi = mid2c.FLOAT_KEYS[k]
+                        self.assertTrue(lo <= v <= hi, (k, v))
+                self.assertTrue(set(mid2c.GM_PROGRAM.get(p, {})) <= mid2c.CHANNEL_KEYS)
+                mid2c.c_inst(i)
+        glock, organ, trem = (mid2c.default_instrument(p, 0) for p in (9, 19, 44))
+        self.assertGreater(glock["ring"], 0)                         # kellot: rengasmodulaatio …
+        self.assertLess(glock["ring_mix"], 1)                        # … perussävel säilyy
+        self.assertGreater(organ["sub"], 0)
+        self.assertGreater(trem["tremolo"], 0)
+        self.assertGreater(mid2c.default_instrument(81, 0)["sync"], 0)   # saha-lead: sync
+        self.assertEqual(mid2c.default_instrument(0, 0)["ring_mix"], 1)  # oletus: SID-rengas
+
+    def test_reverb(self):
+        data = midi([[(0, b"\xc0\x21"), (0, b"\xc1\x58"), (0, b"\xb0\x5b\x28"), (0, b"\x90\x3c\x64"),
+                      (0, b"\x99\x24\x64"), (10, b"\x80\x3c\x00")]])
+        song = self.convert(data, "[song]\nreverb = 0.3\nroom = 0.9\n[3]\nreverb = 0.8\n")
+        self.assertEqual((song["reverb"], song["room"], song["damping"]), (.3, .9, .5))
+        insts = song["insts"]
+        self.assertEqual(insts[0]["reverb"], .2)                     # basso kuivempi
+        self.assertEqual(insts[1]["reverb"], .75)                    # pad märempi
+        self.assertEqual(insts[2]["reverb"], .8)                     # cfg
+        self.assertEqual(insts[9]["reverb"], .25)                    # rummut
+        self.assertIn((0, "MEV_CC", 0, 91, 40), song["events"])      # CC 91 säilyy
+        dry = self.convert(data)
+        self.assertEqual(dry["reverb"], 0)                           # oletus: ei kaikua
+
     def test_cfg_errors(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
         for cfg, msg in [("[17]\nvolume = 1\n", r"tuntematon osio \[17\]"),
@@ -133,7 +248,24 @@ class Mid2cTest(unittest.TestCase):
                          ("[1]\nwave = kazoo\n", r"tuntematon wave = kazoo"),
                          ("[2]\nsustain = 2\n", r"sustain = 2 ei ole välillä"),
                          ("[2]\ntranspose = 1.5\n", r"virheellinen transpose = 1.5"),
-                         ("[2]\npwm = 0.6\n", r"pwm = 0.6 ei ole välillä")]:
+                         ("[2]\npwm = 0.6\n", r"pwm = 0.6 ei ole välillä"),
+                         ("[2]\nfilter = notch\n", r"tuntematon filter = notch"),
+                         ("[2]\ncutoff = 10\n", r"cutoff = 10 ei ole välillä"),
+                         ("[2]\nresonance = 20\n", r"resonance = 20 ei ole välillä"),
+                         ("[2]\ndetune = -5\n", r"detune = -5 ei ole välillä"),
+                         ("[2]\nsync = 0.5\n", r"sync = 0.5: 0 \(ei\) tai 1–16"),
+                         ("[2]\narp = 100\n", r"arp = 100 ei ole välillä"),
+                         ("[song]\nbass = 20\n", r"bass = 20 ei ole välillä"),
+                         ("[2]\nbass = 3\n", r"\[2\] tuntematon asetus bass"),
+                         ("[program 0]\nvolume = 1\n", r"tuntematon osio \[program 0\]"),
+                         ("[program 129]\nvolume = 1\n", r"tuntematon osio \[program 129\]"),
+                         ("[17 program 3]\nvolume = 1\n", r"tuntematon osio \[17 program 3\]"),
+                         ("[10]\nkit = jazz\n", r"tuntematon kit = jazz"),
+                         ("[2]\ntremolo = 2\n", r"tremolo = 2 ei ole välillä"),
+                         ("[2]\nring_mix = -1\n", r"ring_mix = -1 ei ole välillä"),
+                         ("[song]\nreverb = 2\n", r"reverb = 2 ei ole välillä"),
+                         ("[song]\nroom = -0.1\n", r"room = -0.1 ei ole välillä"),
+                         ("[2]\nroom = 0.5\n", r"\[2\] tuntematon asetus room")]:
             with self.subTest(cfg=cfg):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(data, cfg)
@@ -246,3 +378,91 @@ class PackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenderTest(unittest.TestCase):
+    """tools/render.py: MIDI suoraan WAV/MP3-tiedostoksi (vaatii C-kääntäjän)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="mdsrendertest")
+        self.mid = os.path.join(self.dir, "oma kappale, op. 1.mid")    # välilyönnit ja pilkut käyvät
+        with open(self.mid, "wb") as f:
+            f.write(midi([[(0, b"\xc0\x50"), (0, b"\x90\x45\x64"), (480, b"\x80\x45\x00")]]))
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def render(self, *args):
+        return subprocess.run([sys.executable, os.path.join(ROOT, "tools", "render.py"), self.mid, *args],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def wav_peak(self, path):
+        with open(path, "rb") as f:
+            data = f.read()
+        self.assertEqual((data[:4], data[8:12]), (b"RIFF", b"WAVE"))
+        n = struct.unpack("<I", data[40:44])[0]
+        samples = struct.unpack("<%dh" % (n // 2), data[44:44 + n])
+        return n / 4 / 44100, max(abs(x) for x in samples) / 32767
+
+    def test_wav(self):
+        p = self.render()
+        self.assertEqual(p.returncode, 0, p.stdout)
+        sec, peak = self.wav_peak(self.mid[:-4] + ".wav")
+        self.assertTrue(.5 <= sec < 1.0, sec)                        # 0,5 s nuotti + release
+        self.assertGreater(peak, .01)
+        self.assertIn("oma kappale, op. 1:", p.stdout)
+
+    def test_cfg_beside_and_explicit(self):
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("[song]\nvolume = 0\n")
+        out = os.path.join(self.dir, "hiljaa.wav")
+        p = self.render("-o", out)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.wav_peak(out)[1], 0)                    # vieressä oleva cfg luettiin
+        cfg = os.path.join(self.dir, "kova.cfg")
+        with open(cfg, "w") as f:
+            f.write("[song]\nvolume = 2\n")
+        p = self.render("-o", out, "--cfg", cfg)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertGreater(self.wav_peak(out)[1], .01)               # --cfg ohittaa
+
+    def test_errors(self):
+        for args, msg in [(("-o", "x.ogg"), "pääte on .wav tai .mp3"),
+                          (("--cfg", "/ei/ole.cfg"), "asetustiedostoa")]:
+            with self.subTest(args=args):
+                p = self.render(*args)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn(msg, p.stdout)
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("[1]\nwave = kazoo\n")
+        p = self.render()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("tuntematon wave = kazoo", p.stdout)
+
+    def test_reverb_options(self):
+        dry = os.path.join(self.dir, "kuiva.wav")
+        wet = os.path.join(self.dir, "kaiku.wav")
+        self.assertEqual(self.render("-o", dry).returncode, 0)
+        p = self.render("-o", wet, "--reverb", "0.4", "--room", "0.8", "--damping", "0.3")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("[song] reverb = 0.4, room = 0.8, damping = 0.3", p.stdout)
+        self.assertGreater(self.wav_peak(wet)[0], self.wav_peak(dry)[0] + .2)   # kaikuhäntä
+        # vieressä olevan cfg:n muut asetukset säilyvät, [song] yhdistyy ([DEFAULT] ja kommentit käyvät)
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("# hiljaa\n[DEFAULT]\nrelease = 0.1\n[song]\nvolume = 0  ; ei ääntä\nreverb = 0.9\n")
+        p = self.render("-o", wet, "--reverb", "0.2")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.wav_peak(wet)[1], 0)
+        for bad in ("1.5", "-0.1", "paljon"):
+            with self.subTest(reverb=bad):
+                p = self.render("--reverb", bad)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("--reverb", p.stdout)
+
+    @unittest.skipUnless(shutil.which("lame") or shutil.which("ffmpeg"), "ei lamea eikä ffmpegiä")
+    def test_mp3(self):
+        p = self.render("--mp3")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        with open(self.mid[:-4] + ".mp3", "rb") as f:
+            head = f.read(3)
+        self.assertTrue(head == b"ID3" or head[0] == 0xFF, head)

@@ -90,16 +90,17 @@ static void test_events(void)
     CHECK(!mds_playing(&mds));                       /* ei kappaletta: hiljaa */
     mds_play(&mds, &song);
     CHECK(mds_playing(&mds));
-    render(&mds, abuf, 441 * 5);                     /* 50 ms: nuotti ja bassorumpu (2 ääntä) */
+    /* bassorumpu: runko 0,5 s, isku 0,08 s, napsaus 0,012 s */
+    render(&mds, abuf, 441 * 5);                     /* 50 ms: nuotti, rummun runko ja isku */
     CHECK_INT(mds_voices(&mds), 3);
-    render(&mds, abuf, 441 * 14);                    /* 190 ms: kaksi nuottia ja rumpu */
-    CHECK_INT(mds_voices(&mds), 4);
+    render(&mds, abuf, 441 * 14);                    /* 190 ms: kaksi nuottia ja rummun runko */
+    CHECK_INT(mds_voices(&mds), 3);
     render(&mds, abuf, 441 * 3);                     /* A4 irrotettu … */
-    render(&mds, abuf, 441 * 10);                    /* … ja hiljentynyt (release 50 ms) */
-    CHECK_INT(mds_voices(&mds), 1);
-    render(&mds, abuf, 441 * 10);                    /* 320 ms: pedaali pitää nuotin */
-    CHECK_INT(mds_voices(&mds), 1);
-    render(&mds, abuf, 441 * 15);                    /* 470 ms: pedaali ylös, release ohi */
+    render(&mds, abuf, 441 * 10);                    /* … 320 ms: hiljentynyt (release 50 ms) */
+    CHECK_INT(mds_voices(&mds), 2);                  /* pedaali pitää nuotin, rummun runko soi */
+    render(&mds, abuf, 441 * 10);                    /* 420 ms: pedaali ylös 400 ms, release kesken */
+    CHECK_INT(mds_voices(&mds), 2);
+    render(&mds, abuf, 441 * 15);                    /* 570 ms: release ohi, runko loppui 502 ms */
     CHECK_INT(mds_voices(&mds), 0);
     render(&mds, abuf, 10);
     CHECK(!mds_playing(&mds));                       /* loppui itsestään */
@@ -217,6 +218,526 @@ static void test_pitch_and_timbre(void)
     CHECK(pk[0] > pk[2] * .6f && pk[1] > pk[2] * .6f);
 }
 
+/* ---- sointi: eksponentiaalinen verho, suodatin, detune ------------------------ */
+static double win_rms(const float *st, int from, int to)          /* vasen kanava, näytteet */
+{
+    double sum = 0;
+    for (int i = from; i < to; i++) sum += (double)st[2 * i] * st[2 * i];
+    return sqrt(sum / (to - from));
+}
+
+static double brightness(const float *st, int from, int to)       /* derivaatan teho / teho */
+{
+    double d = 0, e = 0;
+    for (int i = from + 1; i < to; i++) {
+        double x = st[2 * i], dx = x - st[2 * (i - 1)];
+        d += dx * dx; e += x * x;
+    }
+    return e > 0 ? d / e : 0;
+}
+
+/* soittaa yhden nuotin (A4) sekunnin ajan soittimella in abuf:iin; off_ms: nuotti pois */
+static void play_note(const MusicInstrument *in, int velocity, uint32_t off_ms)
+{
+    MusicSong song = test_song();
+    static MusicEvent ev[3];
+    ev[0] = (MusicEvent){ 0, MEV_ON, 0, 69, (uint8_t)velocity };
+    ev[1] = (MusicEvent){ off_ms, MEV_OFF, 0, 69, 0 };
+    ev[2] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
+    song.ev = ev; song.count = 3;
+    song.inst[0] = *in;
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+}
+
+static MusicInstrument plain(int wave)
+{
+    MusicInstrument in;
+    memset(&in, 0, sizeof in);
+    in.wave = (uint8_t)wave; in.pw = .5f;
+    in.attack = .001f; in.decay = 0; in.sustain = 1; in.release = .05f;
+    in.volume = 1;
+    in.cutoff = 5000; in.resonance = .707f;
+    in.ring_mix = 1;
+    return in;
+}
+
+static void test_tone(void)
+{
+    /* decay putoaa eksponentiaalisesti: puolessa välissä -30 dB (lineaarinen olisi -6 dB) */
+    MusicInstrument in = plain(MUS_PULSE);
+    in.decay = .4f; in.sustain = 0;
+    play_note(&in, 127, 1000);
+    double r0 = win_rms(abuf, 0, 882), rh = win_rms(abuf, 8379, 9261);   /* 0–20 ms, 190–210 ms */
+    CHECK(rh < r0 * .1 && rh > r0 * .005);
+
+    /* sustain-taso pysyy */
+    in.decay = .1f; in.sustain = .5f;
+    play_note(&in, 127, 1000);
+    double rs = win_rms(abuf, 13230, 17640);                             /* 300–400 ms */
+    in.decay = 0; in.sustain = 1;
+    play_note(&in, 127, 1000);
+    double rf = win_rms(abuf, 13230, 17640);
+    CHECK(rs > rf * .45 && rs < rf * .55);
+
+    /* release eksponentiaalisesti, ääni vapautuu releasen jälkeen */
+    in.release = .4f;
+    MusicSong song = test_song();
+    static const MusicEvent REL[] = { { 0, MEV_ON, 0, 69, 127 }, { 100, MEV_OFF, 0, 69, 0 },
+                                      { 2000, MEV_CC, 0, 7, 127 } };
+    song.ev = REL; song.count = 3; song.inst[0] = in;
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100 * 45 / 100);                                /* 450 ms */
+    r0 = win_rms(abuf, 2646, 3528);                                      /* 60–80 ms */
+    rh = win_rms(abuf, 12348, 13230);                                    /* 280–300 ms */
+    CHECK(rh < r0 * .1 && rh > r0 * .005);
+    CHECK_INT(mds_voices(&mds), 1);
+    render(&mds, abuf, 441 * 7);                                         /* 520 ms */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    /* alipäästö: tummempi ja hiljaisempi, sävelkorkeus sama; ylipäästö kirkkaampi */
+    in = plain(MUS_SAW);
+    play_note(&in, 127, 1000);
+    double b_raw = brightness(abuf, 4410, 44100), e_raw = win_rms(abuf, 4410, 44100);
+    in.filter = MUS_FILTER_LOW; in.cutoff = 600;
+    play_note(&in, 127, 1000);
+    CHECK(brightness(abuf, 4410, 44100) < b_raw * .5);
+    CHECK(win_rms(abuf, 4410, 44100) < e_raw);
+    double hz = zero_cross_hz(abuf + 2 * 4410, 22050, 44100);
+    CHECK(hz > 430 && hz < 450);
+    in.filter = MUS_FILTER_HIGH; in.cutoff = 3000;
+    play_note(&in, 127, 1000);
+    CHECK(brightness(abuf, 4410, 44100) > b_raw * 2);
+    in.filter = MUS_FILTER_BAND; in.cutoff = 2000; in.resonance = 3;
+    play_note(&in, 127, 1000);
+    Stats st = render_stats(&mds, .1f);
+    CHECK(st.finite && win_rms(abuf, 4410, 44100) > 1e-3);
+
+    /* suodattimen verho: alussa kirkas, sitten tummuu */
+    in = plain(MUS_SAW);
+    in.filter = MUS_FILTER_LOW; in.cutoff = 400; in.filter_env = 4; in.filter_decay = .3f;
+    play_note(&in, 127, 1000);
+    CHECK(brightness(abuf, 0, 1323) > brightness(abuf, 22050, 26460) * 1.5);
+
+    /* voimakkuus avaa suodatinta */
+    in.filter_env = 0; in.filter_vel = 3;
+    play_note(&in, 127, 1000);
+    double b_loud = brightness(abuf, 4410, 44100);
+    play_note(&in, 30, 1000);
+    CHECK(b_loud > brightness(abuf, 4410, 44100) * 1.5);
+
+    /* sävelkorkeuden seuranta: korkea nuotti saa korkeamman rajataajuuden */
+    in.filter_vel = 0; in.filter_key = 1;
+    play_note(&in, 127, 1000);
+    double b_key = brightness(abuf, 4410, 44100);
+    in.filter_key = 0;
+    play_note(&in, 127, 1000);
+    CHECK(b_key > brightness(abuf, 4410, 44100) * 1.1);   /* A4: rajataajuus × 1,68 */
+
+    /* detune: huojunta (≈ 5 Hz) näkyy voimakkuuden vaihteluna, sävelkorkeus pysyy */
+    double lo[2], hi[2];
+    for (int k = 0; k < 2; k++) {
+        in = plain(MUS_SAW);
+        in.detune = k ? 20.0f : 0.0f;
+        play_note(&in, 127, 1000);
+        lo[k] = 1e9; hi[k] = 0;
+        for (int w = 1; w < 40; w++) {
+            double r = win_rms(abuf, w * 882, (w + 1) * 882);
+            if (r < lo[k]) lo[k] = r;
+            if (r > hi[k]) hi[k] = r;
+        }
+    }
+    CHECK(hi[0] < lo[0] * 1.1);
+    CHECK(hi[1] > lo[1] * 1.5);
+    in = plain(MUS_SINE);                            /* kaksi sahaa ylittää nollan kahdesti jaksossa */
+    in.detune = 20.0f;
+    play_note(&in, 127, 1000);
+    hz = zero_cross_hz(abuf + 2 * 4410, 22050, 44100);
+    CHECK(hz > 425 && hz < 455);
+
+    /* ääripäät pysyvät äärellisinä: suuri Q, rajataajuus yli Nyquistin, kohina suodattimella */
+    for (int w = MUS_PULSE; w <= MUS_NOISE; w++) {
+        in = plain(w);
+        in.filter = MUS_FILTER_LOW; in.cutoff = 20000; in.resonance = 10;
+        in.filter_env = 8; in.filter_decay = .2f; in.filter_key = 1; in.filter_vel = 4; in.detune = 100;
+        play_note(&in, 127, 500);
+        int ok = 1;
+        for (int i = 0; i < 88200; i++) if (!(abuf[i] == abuf[i])) ok = 0;
+        CHECK(ok && win_rms(abuf, 0, 22050) > 1e-3);
+    }
+}
+
+/* ---- alataajuudet ja SID-temput ------------------------------------------------ */
+static void play_song(const MusicInstrument *in, const MusicEvent *ev, int count, int rate, float bass, int frames)
+{
+    static MusicSong song;
+    song = test_song();
+    song.ev = ev; song.count = count;
+    song.inst[0] = *in;
+    song.bass = bass;
+    mds_init(&mds, rate, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, frames);
+}
+
+/* liukuva keskiarvo yli w näytteen: vaimentaa w:n jaksollisen sävelen, matalampi jää */
+static double low_rms(const float *st, int from, int to, int w)
+{
+    double sum = 0, acc = 0;
+    int n = 0;
+    for (int i = from; i < to; i++) {
+        acc += st[2 * i];
+        if (i - from >= w) acc -= st[2 * (i - w)];
+        if (i - from >= w) { sum += (acc / w) * (acc / w); n++; }
+    }
+    return n ? sqrt(sum / n) : 0;
+}
+
+static double zc_window(const float *st, int from, int to, int rate)
+{
+    return zero_cross_hz(st + 2 * from, to - from, rate);
+}
+
+static void test_low_end_and_sid(void)
+{
+    static const MusicEvent A4[] = { { 0, MEV_ON, 0, 69, 127 }, { 1000, MEV_OFF, 0, 69, 0 },
+                                     { 2000, MEV_CC, 0, 7, 127 } };
+    /* sub: oktaavia alempi sini näkyy matalina taajuuksina */
+    MusicInstrument in = plain(MUS_SAW);
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    double lo0 = low_rms(abuf, 4410, 30000, 100);
+    in.sub = 1;
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    CHECK(low_rms(abuf, 4410, 30000, 100) > lo0 * 5);
+
+    /* drive: kolmio saa yläsäveliä, taso pysyy järkevänä */
+    in = plain(MUS_TRIANGLE);
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    double b0 = brightness(abuf, 4410, 30000), r0 = win_rms(abuf, 4410, 30000);
+    in.drive = 1;
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    CHECK(brightness(abuf, 4410, 30000) > b0 * 1.5);
+    CHECK(win_rms(abuf, 4410, 30000) < r0 * 2);
+
+    /* rengasmodulaatio: sävy muuttuu, ääni pysyy äärellisenä */
+    in = plain(MUS_SINE);
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    b0 = brightness(abuf, 4410, 30000);
+    in.ring = 1.5f;
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    CHECK(brightness(abuf, 4410, 30000) > b0 * 1.5);
+    CHECK(win_rms(abuf, 4410, 30000) > 1e-3);
+    double b_full = brightness(abuf, 4410, 30000);
+    in.ring_mix = 0;                                 /* osuus 0: ei vaikutusta */
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    CHECK(fabs(brightness(abuf, 4410, 30000) - b0) < b0 * .01);
+    in.ring_mix = .4f;                               /* välissä: perussävel ja sivutaajuudet */
+    play_song(&in, A4, 3, 44100, 0, 44100);
+    double b_mix = brightness(abuf, 4410, 30000);
+    CHECK(b_mix > b0 * 1.2 && b_mix < b_full);
+
+    /* tremolo: voimakkuus vaihtelee 5 Hz:n tahdissa, ilman sitä tasainen */
+    in = plain(MUS_SINE);
+    double tlo[2], thi[2];
+    for (int k = 0; k < 2; k++) {
+        in.tremolo = k ? .6f : 0.0f; in.tremolo_rate = 5;
+        play_song(&in, A4, 3, 44100, 0, 44100);
+        tlo[k] = 1e9; thi[k] = 0;
+        for (int w = 1; w < 40; w++) {
+            double r = win_rms(abuf, w * 882, (w + 1) * 882);
+            if (r < tlo[k]) tlo[k] = r;
+            if (r > thi[k]) thi[k] = r;
+        }
+    }
+    CHECK(thi[0] < tlo[0] * 1.05);
+    CHECK(thi[1] > tlo[1] * 2);
+
+    /* hard sync: kirkkaampi, mutta jakso pysyy sävelen jaksona (44 kHz: A4 = 100 näytettä) */
+    in = plain(MUS_SAW);
+    play_song(&in, A4, 3, 44000, 0, 44000);
+    b0 = brightness(abuf, 4400, 30000);
+    in.sync = 2.7f;
+    play_song(&in, A4, 3, 44000, 0, 44000);
+    CHECK(brightness(abuf, 4400, 30000) > b0 * 1.5);
+    double diff = 0, e = 0;
+    for (int i = 4400; i < 30000; i++) {
+        double d = abuf[2 * i] - abuf[2 * (i + 100)];
+        diff += d * d; e += (double)abuf[2 * i] * abuf[2 * i];
+    }
+    CHECK(diff < e * .01);
+    in.sync_env = 2; in.sync_decay = .3f;            /* pyyhkäisy: alussa kirkkaampi */
+    play_song(&in, A4, 3, 44000, 0, 44000);
+    CHECK(brightness(abuf, 0, 1320) > brightness(abuf, 22000, 26400) * 1.3);
+
+    /* arpeggio: sointu yhdellä äänellä, sävel vaihtuu, nuotit pois -> vapautuu */
+    static const MusicEvent CHORD[] = {
+        { 0, MEV_ON, 0, 57, 127 }, { 0, MEV_ON, 0, 64, 127 }, { 0, MEV_ON, 0, 69, 127 },
+        { 400, MEV_OFF, 0, 57, 0 }, { 400, MEV_OFF, 0, 64, 0 }, { 400, MEV_OFF, 0, 69, 0 },
+        { 2000, MEV_CC, 0, 7, 127 } };
+    in = plain(MUS_SINE);
+    in.arp = 10;                                     /* 100 ms nuottia kohti: A3, E4, A4 */
+    play_song(&in, CHORD, 7, 44100, 0, 441 * 30);    /* 300 ms */
+    CHECK_INT(mds_voices(&mds), 1);
+    double z1 = zc_window(abuf, 882, 3969, 44100), z2 = zc_window(abuf, 5292, 8379, 44100);
+    double z3 = zc_window(abuf, 9702, 12789, 44100);
+    CHECK(z1 > 210 && z1 < 230);
+    CHECK(z2 > 320 && z2 < 340);
+    CHECK(z3 > 430 && z3 < 450);
+    render(&mds, abuf, 441 * 20);                    /* 500 ms: nuotit pois, release ohi */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    /* arpeggio ja pedaali: pedaali pitää nuotit listalla */
+    static const MusicEvent ARPPED[] = {
+        { 0, MEV_CC, 0, 64, 127 }, { 0, MEV_ON, 0, 57, 127 }, { 0, MEV_ON, 0, 69, 127 },
+        { 50, MEV_OFF, 0, 57, 0 }, { 50, MEV_OFF, 0, 69, 0 }, { 300, MEV_CC, 0, 64, 0 },
+        { 2000, MEV_CC, 0, 7, 127 } };
+    play_song(&in, ARPPED, 7, 44100, 0, 441 * 25);   /* 250 ms */
+    CHECK_INT(mds_voices(&mds), 1);
+    z2 = zc_window(abuf, 5292, 8379, 44100);         /* 120–190 ms: A4 yhä mukana */
+    CHECK(z2 > 430 && z2 < 450);
+    render(&mds, abuf, 441 * 15);                    /* 400 ms: pedaali ylös 300 ms */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    /* arpeggio ja kanavaviestit: CC 123 pedaalin kanssa pitää, pedaali ylös vapauttaa;
+     * ilman pedaalia CC 123 vapauttaa heti, CC 120 hiljentää */
+    static const MusicEvent ARP123[] = {
+        { 0, MEV_CC, 0, 64, 127 }, { 0, MEV_ON, 0, 57, 127 }, { 0, MEV_ON, 0, 64, 127 },
+        { 100, MEV_CC, 0, 123, 0 }, { 300, MEV_CC, 0, 64, 0 },
+        { 500, MEV_ON, 0, 57, 127 }, { 600, MEV_CC, 0, 123, 0 },
+        { 800, MEV_ON, 0, 57, 127 }, { 900, MEV_CC, 0, 120, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+    play_song(&in, ARP123, 10, 44100, 0, 441 * 25);  /* 250 ms: pedaali pitää */
+    CHECK_INT(mds_voices(&mds), 1);
+    render(&mds, abuf, 441 * 15);                    /* 400 ms: pedaali ylös 300 ms, release ohi */
+    CHECK_INT(mds_voices(&mds), 0);
+    render(&mds, abuf, 441 * 15);                    /* 550 ms: uusi arpeggio soi */
+    CHECK_INT(mds_voices(&mds), 1);
+    render(&mds, abuf, 441 * 15);                    /* 700 ms: CC 123 ilman pedaalia vapautti */
+    CHECK_INT(mds_voices(&mds), 0);
+    render(&mds, abuf, 441 * 15);                    /* 850 ms */
+    CHECK_INT(mds_voices(&mds), 1);
+    render(&mds, abuf, 441 * 6);                     /* 910 ms: CC 120 hiljensi heti */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    /* glide: A4 -> A5 liukuu 200 ms */
+    static const MusicEvent GL[] = {
+        { 0, MEV_ON, 0, 69, 127 }, { 300, MEV_OFF, 0, 69, 0 }, { 300, MEV_ON, 0, 81, 127 },
+        { 1000, MEV_OFF, 0, 81, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+    in = plain(MUS_SINE);
+    in.release = .001f;
+    in.glide = .2f;
+    play_song(&in, GL, 5, 44100, 0, 44100);
+    double zs = zc_window(abuf, 13230, 14553, 44100), ze = zc_window(abuf, 26460, 35280, 44100);
+    CHECK(zs > 430 && zs < 560);                     /* 300–330 ms: vielä matala */
+    CHECK(ze > 870 && ze < 890);                     /* 600–800 ms: perillä */
+    in.glide = 0;                                    /* ilman glideä heti perillä */
+    play_song(&in, GL, 5, 44100, 0, 44100);
+    zs = zc_window(abuf, 13671, 14994, 44100);
+    CHECK(zs > 860 && zs < 900);
+
+    /* bassokorostus: +12 dB matalalle (A1 = 55 Hz), korkea (A6) lähes ennallaan */
+    static const MusicEvent A1[] = { { 0, MEV_ON, 0, 33, 127 }, { 1000, MEV_OFF, 0, 33, 0 },
+                                     { 2000, MEV_CC, 0, 7, 127 } };
+    static const MusicEvent A6[] = { { 0, MEV_ON, 0, 93, 127 }, { 1000, MEV_OFF, 0, 93, 0 },
+                                     { 2000, MEV_CC, 0, 7, 127 } };
+    in = plain(MUS_SINE);
+    double rl[2], rh[2];
+    for (int k = 0; k < 2; k++) {
+        play_song(&in, A1, 3, 44100, k ? 12.0f : 0.0f, 44100);
+        rl[k] = win_rms(abuf, 4410, 30000);
+        play_song(&in, A6, 3, 44100, k ? 12.0f : 0.0f, 44100);
+        rh[k] = win_rms(abuf, 4410, 30000);
+    }
+    CHECK(rl[1] > rl[0] * 3.0 && rl[1] < rl[0] * 4.5);
+    CHECK(rh[1] > rh[0] * .9 && rh[1] < rh[0] * 1.15);
+
+    /* kaikki yhdessä pysyy äärellisenä */
+    in = plain(MUS_PULSE);
+    in.sub = 1; in.drive = 1; in.ring = 16; in.sync = 16; in.sync_env = 4; in.sync_decay = .2f;
+    in.detune = 100; in.filter = MUS_FILTER_LOW; in.cutoff = 20000; in.resonance = 10; in.glide = .1f;
+    play_song(&in, GL, 5, 44100, 12, 44100);
+    int ok = 1;
+    for (int i = 0; i < 88200; i++) if (!(abuf[i] == abuf[i])) ok = 0;
+    CHECK(ok && win_rms(abuf, 0, 44100) > 1e-3);
+    in.arp = 60;
+    play_song(&in, CHORD, 7, 44100, 12, 44100);
+    ok = 1;
+    for (int i = 0; i < 88200; i++) if (!(abuf[i] == abuf[i])) ok = 0;
+    CHECK(ok && win_rms(abuf, 0, 17640) > 1e-3);
+}
+
+/* ---- soitinvaihdot ja orkesterisetti --------------------------------------------- */
+static void test_programs_and_kits(void)
+{
+    /* vaihto kesken: soiva nuotti jatkaa vanhalla soittimella, uusi nuotti uudella */
+    static MusicInstrument PROG[2];
+    PROG[0] = plain(MUS_SAW);
+    PROG[1] = plain(MUS_SINE);
+    static const MusicEvent EV[] = {
+        { 0, MEV_ON, 0, 69, 127 }, { 100, MEV_PROGRAM, 0, 0, 0 }, { 100, MEV_PROGRAM, 0, 9, 0 },  /* 9: ohi */
+        { 190, MEV_OFF, 0, 69, 0 }, { 300, MEV_ON, 0, 69, 127 }, { 500, MEV_OFF, 0, 69, 0 },
+        { 2000, MEV_CC, 0, 7, 127 } };
+    MusicSong song = test_song();
+    song.ev = EV; song.count = 7;
+    song.inst[0] = plain(MUS_SINE);
+    song.prog = PROG; song.nprog = 2;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 60);
+    double b_old = brightness(abuf, 441 * 2, 441 * 9), b_kept = brightness(abuf, 441 * 12, 441 * 18);
+    double b_new = brightness(abuf, 441 * 32, 441 * 48);
+    CHECK(b_kept < b_old * 1.2);                     /* sama sini vaihdon jälkeenkin */
+    CHECK(b_new > b_old * 5);                        /* uusi nuotti sahana */
+    mds_play(&mds, &song);                           /* alusta: alkuperäiset soittimet */
+    render(&mds, abuf, 441 * 9);
+    CHECK(brightness(abuf, 441 * 2, 441 * 9) < b_old * 1.2);
+
+    /* arpeggio-soitin vaihtuu tavalliseksi kesken soinnun: nuotit vapautuvat silti */
+    PROG[0] = plain(MUS_SINE);
+    song.inst[0] = plain(MUS_SINE);
+    song.inst[0].arp = 20;
+    static const MusicEvent ARP[] = {
+        { 0, MEV_ON, 0, 57, 127 }, { 0, MEV_ON, 0, 64, 127 }, { 100, MEV_PROGRAM, 0, 0, 0 },
+        { 150, MEV_ON, 0, 76, 127 }, { 200, MEV_OFF, 0, 57, 0 }, { 200, MEV_OFF, 0, 64, 0 },
+        { 200, MEV_OFF, 0, 76, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+    song.ev = ARP; song.count = 8;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 18);                    /* 180 ms: arpeggio + uusi tavallinen nuotti */
+    CHECK_INT(mds_voices(&mds), 2);
+    render(&mds, abuf, 441 * 12);                    /* 300 ms: kaikki vapautuneet */
+    CHECK_INT(mds_voices(&mds), 0);
+
+    /* orkesterisetti: patarumpu soi sävelkorkeudellaan (43 = G2 = 98 Hz, 48 = C3 = 131 Hz) */
+    song = test_song();
+    song.inst[9].kit = MUS_KIT_ORCHESTRA;
+    static const MusicEvent T43[] = { { 0, MEV_ON, 9, 43, 110 } }, T48[] = { { 0, MEV_ON, 9, 48, 110 } };
+    song.ev = T43; song.count = 1;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    double z = zc_window(abuf, 26460, 39690, 44100);  /* 600–900 ms: osasävelet vaimenneet */
+    CHECK(z > 93 && z < 103);
+    song.ev = T48;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    z = zc_window(abuf, 26460, 39690, 44100);
+    CHECK(z > 124 && z < 137);
+    song.inst[9].kit = MUS_KIT_STANDARD;             /* vakiosetissä sama nuotti on tomi */
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    CHECK(win_rms(abuf, 26460, 39690) < 1e-4);       /* tomi on jo hiljaa */
+
+    /* pärinä: uudelleenlyönti käyttää samat äänet */
+    static MusicEvent ROLL[50];
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < 50; i++) ROLL[i] = (MusicEvent){ (uint32_t)(i * 20), MEV_ON, 9, k ? 57 : 41, 80 };
+        song.ev = ROLL; song.count = 50;
+        song.inst[9].kit = MUS_KIT_ORCHESTRA;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &song);
+        int mx = 0;
+        for (int b = 0; b < 100; b++) {
+            render(&mds, abuf, 441);
+            if (mds_voices(&mds) > mx) mx = mds_voices(&mds);
+        }
+        CHECK(mx <= (k ? 2 : 4));
+        Stats st = render_stats(&mds, .1f);
+        CHECK(st.finite && st.rms > 1e-4);           /* pärinä soi yhä pärinän jälkeen */
+    }
+
+    /* orkesterisetin konserttisymbaali soi pidempään kuin vakiosetin; hi-hat on orkesterisetissä
+     * nuotti 27 (42 on patarumpu F#) ja soi vakiosetin äänellä */
+    static const MusicEvent CY[2][2] = { { { 0, MEV_ON, 9, 57, 100 }, { 0, MEV_ON, 9, 42, 100 } },
+                                         { { 0, MEV_ON, 9, 57, 100 }, { 0, MEV_ON, 9, 27, 100 } } };
+    double cy[2];
+    for (int k = 0; k < 2; k++) {
+        song.ev = CY[k]; song.count = 2;
+        song.inst[9].kit = k ? MUS_KIT_ORCHESTRA : MUS_KIT_STANDARD;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &song);
+        render(&mds, abuf, 441 * 2);
+        CHECK_INT(mds_voices(&mds), k ? 3 : 2);
+        render(&mds, abuf, 44100);
+        render(&mds, abuf, 22050);                   /* 1,0–1,5 s */
+        cy[k] = win_rms(abuf, 0, 22050);
+    }
+    CHECK(cy[0] < 1e-5 && cy[1] > 1e-4);
+}
+
+/* ---- master-kaiku ------------------------------------------------------------------ */
+static void test_reverb(void)
+{
+    static const MusicEvent HIT[] = { { 0, MEV_ON, 0, 69, 127 }, { 100, MEV_OFF, 0, 69, 0 } };
+    MusicSong song = test_song();
+    song.ev = HIT; song.count = 2;
+    song.inst[0] = plain(MUS_SAW);
+    song.inst[0].reverb = .5f;
+    song.room = .7f; song.damping = .5f;
+
+    /* ilman kaikua kappale loppuu heti releasen jälkeen */
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 20);                    /* 200 ms */
+    CHECK(!mds_playing(&mds));
+
+    /* kaiulla hiljaisuuden sijaan häntä, joka vaimenee; kappale loppuu vasta hännän jälkeen */
+    song.reverb = .4f;
+    mds_init(&mds, 44100, 1);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 441 * 20);
+    CHECK(mds_playing(&mds));
+    CHECK_INT(mds_voices(&mds), 0);
+    render(&mds, abuf, 44100);                       /* 0,2–1,2 s */
+    double t1 = win_rms(abuf, 0, 4410), t2 = win_rms(abuf, 30870, 35280);
+    CHECK(t1 > 1e-3);
+    CHECK(t2 < t1 * .5 && t2 > 0);
+    double corr = 0, el = 0, er = 0;                 /* stereo: L ja R eroavat */
+    for (int i = 0; i < 44100; i++) {
+        corr += (double)abuf[2 * i] * abuf[2 * i + 1];
+        el += (double)abuf[2 * i] * abuf[2 * i]; er += (double)abuf[2 * i + 1] * abuf[2 * i + 1];
+    }
+    CHECK(corr / sqrt(el * er) < .9);
+    Stats st = render_stats(&mds, 20.0f);
+    CHECK(st.finite);
+    CHECK(!mds_playing(&mds));                       /* häntä vaimeni, kappale loppui */
+
+    /* lähetys 0 tai CC 91 = 0: kuiva */
+    static const MusicEvent CC0[] = { { 0, MEV_CC, 0, 91, 0 }, { 0, MEV_ON, 0, 69, 127 },
+                                      { 100, MEV_OFF, 0, 69, 0 } };
+    for (int k = 0; k < 2; k++) {
+        MusicSong s2 = song;
+        if (k) { s2.ev = CC0; s2.count = 3; }
+        else s2.inst[0].reverb = 0;
+        mds_init(&mds, 44100, 1);
+        mds_play(&mds, &s2);
+        render(&mds, abuf, 441 * 20);
+        render(&mds, abuf, 4410);
+        CHECK(win_rms(abuf, 0, 4410) < 1e-6);
+    }
+
+    /* kaiku ei muuta kuivaa ääntä: alku (ennen ensimmäistä heijastusta) on sama */
+    MusicSong s3 = song;
+    s3.reverb = 0;
+    mds_init(&mds, 44100, 1);  mds_play(&mds, &song);
+    mds_init(&mds2, 44100, 1); mds_play(&mds2, &s3);
+    render(&mds, abuf, 441);
+    render(&mds2, abuf + 882, 441);
+    CHECK(memcmp(abuf, abuf + 882, 882 * sizeof(float)) == 0);
+
+    /* muut näytetaajuudet: 22,05 ja 96 kHz (puskurit mitoitettu 48 kHz:lle) */
+    int rates[] = { 22050, 96000 };
+    for (int k = 0; k < 2; k++) {
+        mds_init(&mds, rates[k], 1);
+        mds_play(&mds, &song);
+        st = render_stats(&mds, .5f);
+        CHECK(st.finite && st.rms > 1e-4);
+    }
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -291,6 +812,10 @@ int main(void)
     test_events();
     test_pedal_and_channel_mode();
     test_pitch_and_timbre();
+    test_tone();
+    test_low_end_and_sid();
+    test_programs_and_kits();
+    test_reverb();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

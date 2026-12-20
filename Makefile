@@ -3,6 +3,7 @@
 #   make                 kirjasto build/libmidisidious.a ja työkalu build/mdswav
 #   make test            yksikkötestit (C ja Python)
 #   make kuuntele        kappale WAV-tiedostoksi ja soitto (KAPPALE=merimies)
+#   make renderoi MIDI=polku.mid [ULOS=ulos.mp3]   mikä tahansa MIDI WAV/MP3-tiedostoksi
 #   make clean
 #
 # Kappaleet: songs/*.mid (+ KAPPALE.mid.himmeli.cfg) -> build/gen/music_data.c (tools/mid2c.py)
@@ -44,7 +45,11 @@ kuuntele: build/mdswav
 	./build/mdswav $(KAPPALE) build/$(KAPPALE).wav
 	@command -v afplay >/dev/null && afplay build/$(KAPPALE).wav || true
 
+renderoi:
+	@test -n "$(MIDI)" || { echo "käyttö: make renderoi MIDI=polku.mid [ULOS=ulos.wav|ulos.mp3]"; exit 2; }
+	python3 tools/render.py "$(MIDI)" $(if $(ULOS),-o "$(ULOS)")
+
 clean:
 	rm -rf build
 
-.PHONY: all test kuuntele clean
+.PHONY: all test kuuntele renderoi clean
