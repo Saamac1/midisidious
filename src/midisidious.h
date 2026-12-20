@@ -5,7 +5,8 @@
  * MIDI -> C-data, ks. music.h). Soitin laskee äänet itse: pulssi (PWM:llä),
  * kolmio, saha, sini, kohina ja kohinasta ja pudottavista sävelistä lasketut
  * rummut. Suodatin omalla verhokäyrällään, detune, sub-oskillaattori,
- * saturaatio, 2-operaattorinen FM (myös SID-aaltoihin), SID-temput
+ * saturaatio, 2-operaattorinen FM (myös SID-aaltoihin), wavetable (kuoron
+ * vokaalit ja urkurekisterit, kaistarajatut oktaavitasot), SID-temput
  * (rengasmodulaatio, hard sync, arpeggio, glide),
  * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
  * (patarummut), master-kaiku, ruututila (SID-tyyliset porrastetut
@@ -30,10 +31,16 @@
 #define MDS_REVERB 1               /* master-kaiku (noin 110 kt Mds-rakenteessa); 0 = ei kaikua */
 #endif
 #define MDS_REVERB_MAX_RATE 48000  /* kaikupuskurit mitoitettu tähän; suuremmalla taajuudella tila pienenee */
+#ifndef MDS_WAVETABLE
+#define MDS_WAVETABLE 1            /* wavetable-aallot (noin 160 kt staattisina, jaettu); 0 = saha */
+#endif
+#define MDS_WT_TABLES 10           /* vokaalit a e i o u, urut: principal, flute, plenum, drawbar, reed */
+#define MDS_WT_LEVELS 16           /* puolen oktaavin välein kaistarajatut tasot (A0:sta ylöspäin) */
+#define MDS_WT_N 256               /* näytettä jaksossa */
 #define MDS_RV_SIZE 27800          /* Freeverb: 2 × (8 kampaa + 4 all-passia) 48 kHz:llä */
 
 enum { MEV_OFF, MEV_ON, MEV_CC, MEV_BEND, MEV_PROGRAM };   /* MusicEvent.type */
-enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS };   /* soittimen aalto */
+enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS, MUS_TABLE };   /* soittimen aalto */
 enum { MUS_FILTER_NONE, MUS_FILTER_LOW, MUS_FILTER_HIGH, MUS_FILTER_BAND };  /* soittimen suodatin */
 enum { MUS_KIT_STANDARD, MUS_KIT_ORCHESTRA };                                /* rumpusetti (MUS_DRUMS) */
 
@@ -85,6 +92,9 @@ typedef struct {
     float   scoop, scoop_time; /* senttejä: sävel alkaa alakanttiin ja nousee paikalleen tässä ajassa (s) */
     float   drift;             /* senttejä: vire vaeltaa hitaasti ja satunnaisesti (jousiryhmä) */
     float   spread;            /* 0..1: nuottikohtainen satunnainen stereosijainti panoroinnin ympärillä */
+    uint8_t table, table2;     /* MUS_TABLE: aalto ja toinen aalto, johon liu'utaan (0..MDS_WT_TABLES-1) */
+    float   morph;             /* 0..1: sekoitus table -> table2 */
+    float   morph_env, morph_decay;   /* -1..1: lisäsekoitus nuotin alussa, vaimenee ajassa (s) */
 } MusicInstrument;
 
 typedef struct {
@@ -146,6 +156,10 @@ typedef struct {
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
     float    p0;                             /* rummun uudelleenlyönti: taso, josta nousu alkaa */
+    const float *wta, *wtb, *wtc, *wtd;      /* wavetable: aalto 1 tasot l, l+1; aalto 2 tasot l, l+1 */
+    float    wt_lf, wt_m;                    /* tasojen välinen ja aaltojen välinen sekoitus */
+    float    wt_morph, wt_menv, wt_mdec;     /* sekoituksen perusarvo, alun lisä ja sen kesto */
+    uint8_t  wt1, wt2;                       /* aaltojen numerot */
     uint8_t  retired;                        /* saman nuotin uusinta: häivytetään, ei enää nuotin omistaja */
     float    scoop_oct, scoop_t;             /* jousen isku: alkuvire (okt) ja nousun kesto (s) */
     float    dr_cents, dr_rate, dr_a, dr_b, dr_mul;   /* vireen vaellus: laajuus, nopeus, pisteet, kerroin */

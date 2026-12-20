@@ -119,6 +119,9 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
   hiljaisella PWM:llä ja ilmaisulla; vaskipuhaltimet (trumpetti, pasuuna, tuuba,
   käyrätorvi) sahalla, loivalla resonanssilla ja maltillisella "bwaap"-iskulla,
   sordinotrumpetti leveällä pulssilla
+- wavetable: urut (vetoaisa-, perkussio-, rock- ja kirkkourut, harmoni) rekisterien
+  osasävelistä, kuoro (aa, oo, syntikkaääni, voice-lead) vokaalien formanteista;
+  laulajat eri vireessä ja paikoissa
 - SID + FM -hybridit (`GM_HYBRID`): runko SID-aallolla, FM moduloi sen vaihetta.
   Vain siellä, missä FM kuuluu: flyygeli, cembalo, clavinet, kitarat ja harppu
   saavat lyhyen FM-iskun (vasara, näppäys), bassot ja slapit napsun,
@@ -261,6 +264,9 @@ kit = orchestra
 | `vibrato_delay` | s (0–5): vibrato alkaa nollasta ja voimistuu täyteen tässä ajassa |
 | `vibrato_var` | 0–1: vibraton nopeus (±15 %), syvyys (±30 %) ja vaihe vaihtelevat nuoteittain; renderöinti toistuu silti samana |
 | `vibrato_tone` | 0–4 oktaavia: vibrato heiluttaa myös rajataajuutta (kuin viulun kopan resonanssit); vaatii suodattimen |
+| `wave = table`, `table` | wavetable-aalto: vokaalit `a`, `e`, `i`, `o`, `u` (formantit hertseinä: pysyvät paikallaan sävelen vaihtuessa), urkurekisterit `principal` (8'), `flute` (gedackt), `plenum` (8'–1'), `drawbar` (8' 4' 2⅔' 2' 1⅓' 1'), `reed` (trompette). Kaistarajattu puolen oktaavin tasoin, ei laskostu |
+| `table2`, `morph` | toinen aalto (oletus sama) ja sekoitus 0–1 aallosta toiseen |
+| `morph_env`, `morph_decay` | -1–1 lisäsekoitusta nuotin alussa, vaimenee ajassa 0–10 s (-60 dB, oletus 0,5): esim. perkussiourkujen isku tai u → a |
 | `drift` | senttejä (0–50): vire vaeltaa hitaasti ja satunnaisesti (0,6–1,4 Hz) nuoteittain, kuten jousiryhmän soittajien vireet |
 | `spread` | 0–1: jokainen nuotti saa satunnaisen stereosijainnin panoroinnin ±spread ympäriltä: ryhmä levittyy |
 | `scoop`, `scoop_time` | senttejä (0–100): sävel alkaa alakanttiin ja nousee paikalleen ajassa `scoop_time` (0–1 s, oletus 0,05) |
