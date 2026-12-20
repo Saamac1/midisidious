@@ -134,25 +134,62 @@ static float advance(float ph, float dt)
     return ph - floorf(ph);
 }
 
+/* vibrato -1..1: nousee nollasta täyteen ajassa vib_delay (neliöllisesti: viive + nousu) */
+static float vib_lfo(const MdsVoice *v, float t)
+{
+    float s = v->lfo_ph != 0.0f ? sinf(2.0f * PI * (v->lfo_rate * t + v->lfo_ph))
+                                : sinf(2.0f * PI * v->lfo_rate * t);   /* ilman vaihetta kuten ennen */
+    if (v->vib_delay > 0.0f && t < v->vib_delay) { float r = t / v->vib_delay; s *= r * r; }
+    return s;
+}
+
 static void filter_update(Mds *m, MdsVoice *v, float t)
 {
     static const uint8_t TYPE[] = { F_NONE, F_LOW, F_HIGH, F_BAND };
     float fc = v->fc_base;
     if (v->fc_env != 0.0f && v->fc_dec > 0.0f && t < v->fc_dec)
         fc *= exp2f(v->fc_env * powf(ENV_FLOOR, t / v->fc_dec));
+    if (v->fc_expr > 0.0f) fc *= exp2f(v->fc_expr * (m->expr[v->ch] - 1.0f));   /* ilmaisu kirkastaa */
+    if (v->vib_tone > 0.0f && v->lfo_depth > 0.0f) fc *= exp2f(v->vib_tone * vib_lfo(v, t));
     biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
-/* yksi oskillaattori; sync > 0: orja (sync × taajuus) nollautuu, kun isäntä pm kiertää */
-static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw)
+/* vireen vaellus: satunnaisten pisteiden välillä pehmeästi (smoothstep), uusi piste joka jaksolla */
+static void drift_update(Mds *m, MdsVoice *v, float t)
+{
+    float u = t * v->dr_rate;
+    int32_t k = (int32_t)u;
+    if (k != v->dr_k) {
+        v->dr_k = k;
+        v->dr_a = v->dr_b;
+        v->dr_b = v->dr_cents * (2.0f * rnd(m) - 1.0f);
+    }
+    u -= (float)k;
+    v->dr_mul = exp2f((v->dr_a + (v->dr_b - v->dr_a) * u * u * (3.0f - 2.0f * u)) / 1200.0f);
+}
+
+/* FM-indeksi: perusindeksi + verho, rajattuna Carsonin säännöllä (ei sivuääniä Nyquistin yli) */
+static void fm_update(MdsVoice *v, float t)
+{
+    float i = v->fm_base;
+    if (v->fm_envi != 0.0f && v->fm_dec > 0.0f && t < v->fm_dec)
+        i += v->fm_envi * powf(ENV_FLOOR, t / v->fm_dec);
+    v->fm_i = i < 0.0f ? 0.0f : i > v->fm_imax ? v->fm_imax : i;
+}
+
+static float frac(float x) { return x - floorf(x); }
+
+/* yksi oskillaattori; off: FM:n vaihesiirto (kierroksia);
+   sync > 0: orja (sync × taajuus) nollautuu, kun isäntä pm kiertää */
+static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw, float off)
 {
     if (v->sync <= 0.0f) {
-        float x = osc(v->wave, *ph, dt, pw);
+        float x = osc(v->wave, off != 0.0f ? frac(*ph + off) : *ph, dt, pw);
         *ph = advance(*ph, dt);
         return x;
     }
     float ds = dt * v->sync_r;
-    float x = osc(v->wave, *ph, ds, pw);
+    float x = osc(v->wave, off != 0.0f ? frac(*ph + off) : *ph, ds, pw);
     *pm += dt;
     if (*pm >= 1.0f) { *pm -= 1.0f; *ph = *pm * v->sync_r; *ph -= floorf(*ph); }
     else *ph = advance(*ph, ds);
@@ -172,14 +209,21 @@ static float voice_sample(Mds *m, MdsVoice *v)
             if (v->sync_r < 1.0f) v->sync_r = 1.0f;
         }
         if (v->ftype) filter_update(m, v, mt);
+        if (v->fm) fm_update(v, mt);
+        if (v->dr_cents > 0.0f) drift_update(m, v, mt);
     }
     float f = v->f0;
+    if (v->dr_cents > 0.0f) f *= v->dr_mul;     /* vireen vaellus */
+    if (v->scoop_oct != 0.0f && mt < v->scoop_t) {   /* jousen isku: alakanttiin, nousee paikalleen */
+        float r = 1.0f - mt / v->scoop_t;
+        f *= exp2f(v->scoop_oct * r * r);
+    }
     if (v->wave == W_NOISE) {
         x = rnd(m) * 2.0f - 1.0f;
     } else {
         if (v->perc && v->f1 > 0.0f)           /* rummun pudottava sävel */
             f = v->f0 * powf(v->f1 / v->f0, mt < v->fdur ? mt / v->fdur : 1.0f);
-        if (v->lfo_depth > 0.0f) f += v->lfo_depth * sinf(2.0f * PI * v->lfo_rate * mt);
+        if (v->lfo_depth > 0.0f) f += v->lfo_depth * vib_lfo(v, mt);
         float pw = v->pw > 0.0f ? v->pw : .5f;
         if (v->wave == W_SQUARE && v->pwm > 0.0f) {   /* kolmio-LFO: hidas edestakainen pyyhkäisy */
             float u = v->pwm_rate * mt;
@@ -188,11 +232,19 @@ static float voice_sample(Mds *m, MdsVoice *v)
             if (pw < .02f) pw = .02f;
             if (pw > .98f) pw = .98f;
         }
+        float off = 0.0f;
+        if (v->fm) {                           /* FM: modulaattori siirtää kantajan vaihetta */
+            float y = sinf(2.0f * PI * v->pfm + v->fm_fb * (v->fm_y1 + v->fm_y2) * .5f);
+            v->fm_y2 = v->fm_y1;
+            v->fm_y1 = y;
+            v->pfm = advance(v->pfm, f * v->fm_ratio / (float)m->rate);
+            off = v->fm_i * y * (1.0f / (2.0f * PI));
+        }
         if (v->det > 1.0f) {                   /* detune: kaksi oskillaattoria ±detune/2, sama teho */
             float dt1 = f / v->det / (float)m->rate, dt2 = f * v->det / (float)m->rate;
-            x = (osc_run(v, &v->ph, &v->pm, dt1, pw) + osc_run(v, &v->ph2, &v->pm2, dt2, pw)) * .70711f;
+            x = (osc_run(v, &v->ph, &v->pm, dt1, pw, off) + osc_run(v, &v->ph2, &v->pm2, dt2, pw, off)) * .70711f;
         } else {
-            x = osc_run(v, &v->ph, &v->pm, f / (float)m->rate, pw);
+            x = osc_run(v, &v->ph, &v->pm, f / (float)m->rate, pw, off);
         }
     }
     if (v->ring > 0.0f) {                      /* rengasmodulaatio: kerrotaan kanttiaallolla */
@@ -423,6 +475,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->pwm = in->pwm;
     v->pwm_rate = in->pwm_rate;
     v->attack = in->attack; v->decay = in->decay; v->sustain = in->sustain; v->release = in->release;
+    if (in->vel_attack > 0.0f) v->attack *= 1.0f + in->vel_attack * (1.0f - vel);   /* hiljainen: hitaampi */
     v->k_dec = exp_coef(in->decay, m->rate);
     v->k_rel = exp_coef(in->release, m->rate);
     v->vel = vel * in->volume;
@@ -451,6 +504,34 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->sync_env = in->sync_env;
         v->sync_dec = in->sync_decay;
     }
+    if ((in->fm_index > 0.0f || in->fm_env != 0.0f || in->fm_vel > 0.0f) && in->wave != MUS_NOISE) {
+        v->fm = 1;                                           /* FM: 2 operaattoria (OPL2-tyyli) */
+        v->fm_ratio = in->fm_ratio > 0.0f ? in->fm_ratio : 1.0f;
+        v->fm_base = in->fm_index + in->fm_vel * vel;
+        v->fm_envi = in->fm_env;
+        v->fm_dec = in->fm_decay;
+        v->fm_fb = 1.5f * in->fm_feedback;
+        float lim = (.45f * (float)m->rate - v->fbase) / (v->fm_ratio * v->fbase) - 1.0f;
+        v->fm_imax = lim > 0.0f ? lim : 0.0f;
+        fm_update(v, 0.0f);
+    }
+    if (in->vib_cents > 0.0f) {
+        float rate = in->vib_rate, cents = in->vib_cents;
+        if (in->vibrato_var > 0.0f) {                       /* elävä vibrato: joka nuotti vähän eri */
+            rate *= 1.0f + .15f * in->vibrato_var * (2.0f * rnd(m) - 1.0f);
+            cents *= 1.0f + .3f * in->vibrato_var * (2.0f * rnd(m) - 1.0f);
+            v->lfo_ph = rnd(m);
+        }
+        v->lfo_rate = rate;
+        v->lfo_depth = v->fbase * (powf(2.0f, cents / 1200.0f) - 1.0f);
+        v->vib_delay = in->vibrato_delay;
+        v->vib_tone = in->vibrato_tone;
+    }
+    v->fc_expr = in->filter_expr;
+    if (in->scoop > 0.0f && in->wave != MUS_NOISE) {         /* jousen isku */
+        v->scoop_oct = -in->scoop / 1200.0f;
+        v->scoop_t = in->scoop_time > 0.0f ? in->scoop_time : .05f;
+    }
     if (in->filter > MUS_FILTER_NONE && in->filter <= MUS_FILTER_BAND) {   /* soittimen suodatin */
         v->filtered = 1;
         v->ftype = in->filter;
@@ -467,11 +548,15 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->det = powf(2.0f, in->detune / 2400.0f);
         v->ph2 = rnd(m);
     }
-    if (in->vib_cents > 0.0f) {
-        v->lfo_rate = in->vib_rate;
-        v->lfo_depth = v->fbase * (powf(2.0f, in->vib_cents / 1200.0f) - 1.0f);
+    if (in->drift > 0.0f && in->wave != MUS_NOISE) {
+        v->dr_cents = in->drift;
+        v->dr_rate = .6f + .8f * rnd(m);                     /* 0,6–1,4 Hz: hidas vaellus */
+        v->dr_a = in->drift * (2.0f * rnd(m) - 1.0f);
+        v->dr_b = in->drift * (2.0f * rnd(m) - 1.0f);
+        drift_update(m, v, 0.0f);
     }
     float pan = in->pan + m->pan[ch];
+    if (in->spread > 0.0f) pan += in->spread * (2.0f * rnd(m) - 1.0f);   /* ryhmä levittyy */
     if (pan < -1.0f) pan = -1.0f;
     if (pan > 1.0f) pan = 1.0f;
     float x = (pan + 1.0f) * .5f;

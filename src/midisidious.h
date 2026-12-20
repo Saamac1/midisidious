@@ -5,7 +5,8 @@
  * MIDI -> C-data, ks. music.h). Soitin laskee äänet itse: pulssi (PWM:llä),
  * kolmio, saha, sini, kohina ja kohinasta ja pudottavista sävelistä lasketut
  * rummut. Suodatin omalla verhokäyrällään, detune, sub-oskillaattori,
- * saturaatio, SID-temput (rengasmodulaatio, hard sync, arpeggio, glide),
+ * saturaatio, 2-operaattorinen FM (myös SID-aaltoihin), SID-temput
+ * (rengasmodulaatio, hard sync, arpeggio, glide),
  * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
  * (patarummut), master-kaiku, ruututila (SID-tyyliset porrastetut
  * modulaatiot), eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi,
@@ -69,6 +70,19 @@ typedef struct {
     float   ring_mix;          /* 0..1: rengasmodulaation osuus (1 = vain moduloitu, SID) */
     float   reverb;            /* 0..1: lähetys master-kaikuun (kerrotaan CC 91 / 127:llä) */
     uint8_t frame_off;         /* 1 = ei ruututilaa: modulaatiot tasaisina, vaikka kappaleessa on frame_rate */
+    float   fm_ratio;          /* FM: modulaattorin taajuus × sävel (ei-kokonaisluku = kellot) */
+    float   fm_index;          /* modulaatioindeksi (0 = ei FM:ää) */
+    float   fm_env, fm_decay;  /* lisäindeksiä nuotin alussa, laskee tässä ajassa (s, -60 dB); < 0: nousee */
+    float   fm_vel;            /* lisäindeksiä täydellä voimakkuudella */
+    float   fm_feedback;       /* 0..1: modulaattori itseensä (sini -> saha) */
+    float   filter_expr;       /* oktaaveja: CC 11 liikuttaa rajataajuutta (hiljainen ilmaisu tummempi) */
+    float   vel_attack;        /* hiljainen nuotti alkaa hitaammin: attack × (1 + vel_attack·(1 − voimakkuus)) */
+    float   vibrato_delay;     /* s: vibrato alkaa nollasta ja voimistuu täyteen tässä ajassa */
+    float   vibrato_var;       /* 0..1: vibraton nopeus, syvyys ja vaihe vaihtelevat nuoteittain */
+    float   vibrato_tone;      /* oktaaveja: vibrato heiluttaa myös rajataajuutta (kopan resonanssit) */
+    float   scoop, scoop_time; /* senttejä: sävel alkaa alakanttiin ja nousee paikalleen tässä ajassa (s) */
+    float   drift;             /* senttejä: vire vaeltaa hitaasti ja satunnaisesti (jousiryhmä) */
+    float   spread;            /* 0..1: nuottikohtainen satunnainen stereosijainti panoroinnin ympärillä */
 } MusicInstrument;
 
 typedef struct {
@@ -125,6 +139,13 @@ typedef struct {
     uint8_t  framed, fedge;                  /* ruututilassa; ruutu vaihtui tällä näytteellä */
     uint32_t frames;                         /* ruutuja nuotin alusta */
     float    tq;                             /* porrastettu aika (s) = frames / frame_rate */
+    uint8_t  fm;                             /* FM käytössä */
+    float    pfm, fm_y1, fm_y2;              /* modulaattorin vaihe ja kaksi edellistä arvoa (takaisinkytkentä) */
+    float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
+    float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
+    float    scoop_oct, scoop_t;             /* jousen isku: alkuvire (okt) ja nousun kesto (s) */
+    float    dr_cents, dr_rate, dr_a, dr_b, dr_mul;   /* vireen vaellus: laajuus, nopeus, pisteet, kerroin */
+    int32_t  dr_k;                           /* vaelluksen nykyinen jakso */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;
