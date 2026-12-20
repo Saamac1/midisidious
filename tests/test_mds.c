@@ -1103,6 +1103,69 @@ static void test_retrigger(void)
     CHECK(win_rms(abuf, 44100 - 4410, 44100) < 1e-3);                        /* ja päättyy */
 }
 
+#if MDS_WAVETABLE
+/* osasävelen taso (Goertzel) vasemmasta kanavasta */
+static double goertzel(const float *st, int from, int to, double hz)
+{
+    double w = 2 * cos(2 * 3.14159265358979 * hz / 44100), s1 = 0, s2 = 0;
+    for (int i = from; i < to; i++) { double s0 = st[2 * i] + w * s1 - s2; s2 = s1; s1 = s0; }
+    return sqrt(s1 * s1 + s2 * s2 - w * s1 * s2) / (to - from);
+}
+
+static void play_table(int table, int table2, float morph, int note, float *out)
+{
+    static MusicEvent EV[3];
+    EV[0] = (MusicEvent){ 0, MEV_ON, 0, (uint8_t)note, 100 };
+    EV[1] = (MusicEvent){ 900, MEV_OFF, 0, (uint8_t)note, 0 };
+    EV[2] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
+    MusicInstrument in = plain(MUS_TABLE);
+    in.table = (uint8_t)table; in.table2 = (uint8_t)table2; in.morph = morph;
+    play_bowed(&in, EV, 3, out);
+}
+
+#endif
+
+static void test_wavetable(void)
+{
+#if MDS_WAVETABLE
+    /* taso: suunnilleen kuin saha (±3 dB) */
+    MusicInstrument saw = plain(MUS_SAW);
+    static const MusicEvent A3[] = { { 0, MEV_ON, 0, 57, 100 }, { 900, MEV_OFF, 0, 57, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+    play_bowed(&saw, A3, 3, abuf);
+    double rs = win_rms(abuf, 4410, 30000);
+    for (int w = 0; w < MDS_WT_TABLES; w++) {
+        play_table(w, w, 0, 57, fbuf);
+        double r = win_rms(fbuf, 4410, 30000);
+        CHECK(r > .7 * rs && r < 1.41 * rs);
+        CHECK(all_finite(fbuf, 44100));
+    }
+    /* vokaali a: formantti F1 ≈ 800 Hz pysyy paikallaan sävelen vaihtuessa (A2 ja A3) */
+    for (int k = 0; k < 2; k++) {
+        double f = k ? 220 : 110;
+        play_table(0, 0, 0, k ? 57 : 45, fbuf);
+        double near = goertzel(fbuf, 4410, 30870, k ? 880 : 770), lowh = goertzel(fbuf, 4410, 30870, 2 * f);
+        CHECK(near > 1.5 * lowh);
+    }
+    /* u on tummempi kuin a: ylempi osasävel suhteessa perussäveleen */
+    play_table(0, 0, 0, 57, fbuf);
+    double ra = goertzel(fbuf, 4410, 30870, 1100) / goertzel(fbuf, 4410, 30870, 220);
+    play_table(4, 4, 0, 57, fbuf);
+    double ru = goertzel(fbuf, 4410, 30870, 1100) / goertzel(fbuf, 4410, 30870, 220);
+    CHECK(ra > 4 * ru);
+    /* kaistarajaus: korkea plenum (C8) ei laskostu: osasävelten teho ≈ koko teho */
+    play_table(7, 7, 0, 108, fbuf);
+    double tot = 0, harm = 0, f8 = 440 * pow(2, (108 - 69) / 12.0);
+    for (int i = 4410; i < 30870; i++) tot += (double)fbuf[2 * i] * fbuf[2 * i];
+    tot /= (30870 - 4410);
+    for (int k = 1; k * f8 < 22050; k++) { double a = goertzel(fbuf, 4410, 30870, k * f8); harm += 2 * a * a; }
+    CHECK(harm > .97 * tot);
+    /* liukuma: morph 1 = toinen aalto */
+    play_table(0, 4, 1, 57, abuf);
+    play_table(4, 4, 0, 57, fbuf);
+    CHECK(diff_rms(abuf, fbuf, 0, 44100) < 1e-6);
+#endif
+}
+
 static void test_drum_quality(void)
 {
     MusicSong song = test_song();
@@ -1298,6 +1361,7 @@ int main(void)
     test_section();
     test_retrigger();
     test_drum_quality();
+    test_wavetable();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

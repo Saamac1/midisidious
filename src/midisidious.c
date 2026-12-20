@@ -6,7 +6,7 @@
 #define PI 3.14159265358979f
 #define DRUM_GAIN 4.0f             /* suodatettu kohina on hiljaisempaa kuin täysi kantti */
 
-enum { W_SINE, W_TRI, W_SQUARE, W_SAW, W_NOISE };
+enum { W_SINE, W_TRI, W_SQUARE, W_SAW, W_NOISE, W_TABLE };
 enum { F_NONE, F_LOW, F_HIGH, F_BAND };
 
 /* ---- apufunktiot --------------------------------------------------------- */
@@ -192,15 +192,134 @@ static float frac(float x) { return x - floorf(x); }
 
 /* yksi oskillaattori; off: FM:n vaihesiirto (kierroksia);
    sync > 0: orja (sync × taajuus) nollautuu, kun isäntä pm kiertää */
+/* ---- wavetable: kuoron vokaalit ja urkurekisterit -----------------------------
+ * Aallot määritellään osasävelinä ja lasketaan kerran (mds_init) puolen oktaavin välein
+ * kaistarajatuiksi tasoiksi: taso l on vapaa laskostumisesta tasoon l+1 asti, ja nuotti sekoittaa
+ * tasot l ja l+1. Vokaalien formantit ovat hertseinä, joten ne pysyvät paikallaan sävelen
+ * noustessa (taso lasketaan omalla perustaajuudellaan). */
+#if MDS_WAVETABLE
+static float wt_tab[MDS_WT_TABLES][MDS_WT_LEVELS][MDS_WT_N + 1];
+static int wt_rate;
+
+#define WT_F0 27.5f                /* tason 0 perustaajuus (A0) */
+static const float FORMANT[5][5][3] = {   /* vokaalit: taajuus (Hz), kaistanleveys (Hz), voimakkuus */
+    { { 800, 80, 1 }, { 1150, 90, .63f }, { 2800, 120, .1f }, { 3500, 130, .016f }, { 4950, 140, .001f } },
+    { { 400, 60, 1 }, { 1600, 80, .063f }, { 2700, 120, .032f }, { 3300, 150, .018f }, { 4950, 200, .001f } },
+    { { 350, 50, 1 }, { 1700, 100, .1f }, { 2700, 120, .032f }, { 3700, 150, .016f }, { 4950, 200, .001f } },
+    { { 450, 70, 1 }, { 800, 80, .355f }, { 2830, 100, .158f }, { 3500, 130, .04f }, { 4950, 135, .002f } },
+    { { 325, 50, 1 }, { 700, 60, .25f }, { 2530, 170, .035f }, { 3500, 180, .01f }, { 4950, 200, .001f } },
+};
+static const float PRINCIPAL[17] = { 0, 1, .55f, .35f, .25f, .15f, .12f, .06f, .07f, .03f, .04f, .015f, .02f, .01f, .01f, .005f, .01f };
+static const float FLUTE[17] = { 0, 1, .05f, .18f, .02f, .05f, 0, .02f };
+static const float DRAWBAR[17] = { 0, 1, .8f, .7f, .6f, 0, .25f, 0, .2f };   /* 8' 4' 2 2/3' 2' 1 1/3' 1' */
+
+/* osasävelen k voimakkuus aallossa w, kun perustaajuus on f */
+static float wt_harm(int w, int k, float f)
+{
+    if (w < 5) {                                   /* vokaali: formantit × äänilähde (−3 dB/okt) */
+        float x = (float)k * f, a = .02f;
+        for (int j = 0; j < 5; j++) {
+            float d = (x - FORMANT[w][j][0]) / (.5f * FORMANT[w][j][1]);
+            a += FORMANT[w][j][2] / (1.0f + d * d);
+        }
+        return a / sqrtf((float)k);
+    }
+    switch (w) {
+    case 5: return k <= 16 ? PRINCIPAL[k] : 0.0f;                           /* principal 8' */
+    case 6: return k <= 16 ? FLUTE[k] : 0.0f;                               /* huilu (gedackt) */
+    case 7: {                                      /* plenum: principalit 8' 4' 2 2/3' 2' 1 1/3' 1' */
+        static const int M[6] = { 1, 2, 3, 4, 6, 8 };
+        static const float G[6] = { 1, .8f, .5f, .6f, .4f, .35f };
+        float a = 0.0f;
+        for (int j = 0; j < 6; j++)
+            if (k % M[j] == 0 && k / M[j] <= 16) a += G[j] * PRINCIPAL[k / M[j]];
+        return a;
+    }
+    case 8: return k <= 16 ? DRAWBAR[k] : 0.0f;                             /* vetoaisaurut */
+    default: return k <= 40 ? powf((float)k, -.7f) : 0.0f;                  /* ruokopilli (trompette) */
+    }
+}
+
+static void wt_build(int rate)
+{
+    if (wt_rate == rate) return;
+    for (int w = 0; w < MDS_WT_TABLES; w++)
+        for (int l = 0; l < MDS_WT_LEVELS; l++) {
+            float f = WT_F0 * exp2f(.5f * (float)l), *t = wt_tab[w][l];
+            int kmax = (int)(.45f * (float)rate / (f * 1.41421f));   /* vapaa tasoon l+1 asti */
+            if (kmax > MDS_WT_N / 2 - 1) kmax = MDS_WT_N / 2 - 1;
+            for (int i = 0; i < MDS_WT_N; i++) t[i] = 0.0f;
+            for (int k = 1; k <= kmax; k++) {
+                float a = wt_harm(w, k, f);
+                if (a <= 0.0f) continue;
+                float ph = PI * (float)(k * k) / 64.0f;               /* Schroeder: pieni huippukerroin */
+                for (int i = 0; i < MDS_WT_N; i++)
+                    t[i] += a * sinf(2.0f * PI * (float)(k * i) / (float)MDS_WT_N + ph);
+            }
+            double e = 0;                                            /* jokainen taso sahan tasoiseksi */
+            for (int i = 0; i < MDS_WT_N; i++) e += (double)t[i] * t[i];
+            float g = e > 0 ? (float)(.55 / sqrt(e / MDS_WT_N)) : 0.0f;
+            for (int i = 0; i < MDS_WT_N; i++) t[i] *= g;
+            t[MDS_WT_N] = t[0];                                      /* vartija interpolointiin */
+        }
+    wt_rate = rate;
+}
+
+/* sävelen taso ja sekoitus (hitaat päivitykset) */
+static void wt_update(MdsVoice *v, float f, float t)
+{
+    float u = 2.0f * log2f((f > WT_F0 ? f : WT_F0) / WT_F0);
+    int l = (int)u;
+    if (l > MDS_WT_LEVELS - 2) { l = MDS_WT_LEVELS - 2; u = (float)l + 1.0f; }
+    v->wt_lf = u - (float)l;
+    v->wta = wt_tab[v->wt1][l]; v->wtb = wt_tab[v->wt1][l + 1];
+    v->wtc = wt_tab[v->wt2][l]; v->wtd = wt_tab[v->wt2][l + 1];
+    float mo = v->wt_morph;
+    if (v->wt_menv != 0.0f && v->wt_mdec > 0.0f && t < v->wt_mdec) mo += v->wt_menv * powf(ENV_FLOOR, t / v->wt_mdec);
+    v->wt_m = mo < 0.0f ? 0.0f : mo > 1.0f ? 1.0f : mo;
+}
+
+static float wt_read(const float *tb, float p)
+{
+    float u = p * (float)MDS_WT_N;
+    int i = (int)u;
+    if (i >= MDS_WT_N) i = MDS_WT_N - 1;
+    return tb[i] + (tb[i + 1] - tb[i]) * (u - (float)i);
+}
+
+static float wt_osc(const MdsVoice *v, float p)
+{
+    float a = wt_read(v->wta, p), b = wt_read(v->wtb, p);
+    float x = a + (b - a) * v->wt_lf;
+    if (v->wt_m > 0.0f) {
+        float c = wt_read(v->wtc, p), d = wt_read(v->wtd, p);
+        x += (c + (d - c) * v->wt_lf - x) * v->wt_m;
+    }
+    return x;
+}
+#endif
+
 static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw, float off)
 {
+#if MDS_WAVETABLE
+    if (v->wave == W_TABLE && v->sync <= 0.0f) {
+        float x = wt_osc(v, off != 0.0f ? frac(*ph + off) : *ph);
+        *ph = advance(*ph, dt);
+        return x;
+    }
+#endif
     if (v->sync <= 0.0f) {
         float x = osc(v->wave, off != 0.0f ? frac(*ph + off) : *ph, dt, pw);
         *ph = advance(*ph, dt);
         return x;
     }
     float ds = dt * v->sync_r;
-    float x = osc(v->wave, off != 0.0f ? frac(*ph + off) : *ph, ds, pw);
+    float q = off != 0.0f ? frac(*ph + off) : *ph;
+#if MDS_WAVETABLE
+    float x = v->wave == W_TABLE ? wt_osc(v, q) : osc(v->wave, q, ds, pw);
+#else
+    float x = osc(v->wave, q, ds, pw);
+#endif
     *pm += dt;
     if (*pm >= 1.0f) { *pm -= 1.0f; *ph = *pm * v->sync_r; *ph -= floorf(*ph); }
     else *ph = advance(*ph, ds);
@@ -222,6 +341,9 @@ static float voice_sample(Mds *m, MdsVoice *v)
         if (v->ftype) filter_update(m, v, mt);
         if (v->fm) fm_update(v, mt);
         if (v->dr_cents > 0.0f) drift_update(m, v, mt);
+#if MDS_WAVETABLE
+        if (v->wave == W_TABLE) wt_update(v, v->f0, mt);
+#endif
     }
     float f = v->f0;
     if (v->dr_cents > 0.0f) f *= v->dr_mul;     /* vireen vaellus */
@@ -523,6 +645,16 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v = alloc_voice(m);
     static const uint8_t WAVE[] = { W_SQUARE, W_TRI, W_SAW, W_SINE, W_NOISE };
     v->wave = WAVE[in->wave < MUS_DRUMS ? in->wave : 0];
+    if (in->wave == MUS_TABLE) {                             /* wavetable (pois käännöksestä: saha) */
+#if MDS_WAVETABLE
+        v->wave = W_TABLE;
+        v->wt1 = in->table < MDS_WT_TABLES ? in->table : 0;
+        v->wt2 = in->table2 < MDS_WT_TABLES ? in->table2 : v->wt1;
+        v->wt_morph = in->morph; v->wt_menv = in->morph_env; v->wt_mdec = in->morph_decay;
+#else
+        v->wave = W_SAW;
+#endif
+    }
     v->pw = in->pw;
     v->pwm = in->pwm;
     v->pwm_rate = in->pwm_rate;
@@ -748,6 +880,9 @@ void mds_init(Mds *m, int rate, uint32_t seed)
 {
     memset(m, 0, sizeof *m);
     m->rate = rate < 8000 ? 8000 : rate;
+#if MDS_WAVETABLE
+    wt_build(m->rate);
+#endif
     m->rng = seed ? seed : 0x2545F491u;
 }
 

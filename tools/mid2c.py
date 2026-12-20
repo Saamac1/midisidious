@@ -105,8 +105,10 @@ DRUM_CH = 9
 
 WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": (0, .125),
          "triangle": (1, .5), "saw": (2, .5), "sine": (3, .5), "noise": (4, .5), "drums": (5, .5),
-         "fm": (3, .5)}                                    # fm = sini kantajana (FM:n määrä fm_index)
-WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS"]
+         "fm": (3, .5), "table": (6, .5)}                  # fm = sini kantajana (FM:n määrä fm_index)
+WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS", "MUS_TABLE"]
+# wave = table: aallot (midisidious.c, wt_harm) – vokaalit ja urkurekisterit
+TABLES = ["a", "e", "i", "o", "u", "principal", "flute", "plenum", "drawbar", "reed"]
 FILTER_C = ["MUS_FILTER_NONE", "MUS_FILTER_LOW", "MUS_FILTER_HIGH", "MUS_FILTER_BAND"]
 FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release": (0, 10),
               "volume": (0, 4), "pan": (-1, 1), "vibrato": (0, 200), "vibrato_rate": (0, 30),
@@ -119,7 +121,8 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "fm_decay": (0, 10), "fm_vel": (0, 10), "fm_feedback": (0, 1),
               "filter_expr": (0, 4), "vel_attack": (0, 4), "vibrato_delay": (0, 5), "vibrato_var": (0, 1),
               "vibrato_tone": (0, 4), "scoop": (0, 100), "scoop_time": (0, 1),
-              "drift": (0, 50), "spread": (0, 1)}
+              "drift": (0, 50), "spread": (0, 1), "morph": (0, 1), "morph_env": (-1, 1),
+              "morph_decay": (0, 10)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -137,9 +140,11 @@ FM_DEFAULT = dict(zip(FM_KEYS, (1, 0, 0, .5, 0, 0)))
 BOW_KEYS = ("filter_expr", "vel_attack", "vibrato_delay", "vibrato_var", "vibrato_tone",
             "scoop", "scoop_time", "drift", "spread")
 BOW_DEFAULT = {**dict.fromkeys(BOW_KEYS, 0), "scoop_time": .05}
+WT_KEYS = ("morph", "morph_env", "morph_decay")
+WT_DEFAULT = {"table": "a", "table2": "none", "morph": 0, "morph_env": 0, "morph_decay": .5}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
-CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit"}
+CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2"}
 KITS = ["standard", "orchestra"]                           # MUS_KIT_* järjestyksessä
 KIT_C = ["MUS_KIT_STANDARD", "MUS_KIT_ORCHESTRA"]
 ORCHESTRA_KIT = 48                                         # GS: rumpukanavan soitin 48 (1-pohjaisesti 49)
@@ -161,6 +166,13 @@ REED = _t(wave="pulse25", pwm=.05, pwm_rate=.5, vibrato=8, filter_key=.5,
 # orkesterivaski: saha, loiva resonanssi ja maltillinen "bwaap"; ilmaisu ja voimakkuus avaavat
 BRASS = _t(wave="saw", resonance=.8, detune=2, filter_env=.8, filter_decay=.3, filter_vel=1,
            filter_expr=1.5, vel_attack=1.5, vibrato_delay=.4, vibrato_var=.5)
+# urut: wavetable, ei vibratoa, loiva alipäästö vain sähinälle
+ORGAN = _t(wave="table", vibrato=0, pwm=0, cutoff=5000, resonance=.707, filter_env=0, filter_vel=0,
+           filter_key=0)
+# kuoro: wavetable-vokaali, hidas alku, elävä vibrato, vire vaeltaa, laulajat leviävät
+CHOIR = _t(wave="table", pwm=0, attack=.2, release=.4, vibrato=9, vibrato_delay=.35, vibrato_var=.8,
+           drift=6, spread=.5, detune=8, cutoff=4000, resonance=.707, filter_env=0, filter_vel=.3,
+           filter_key=0, filter_expr=1)
 # jousisoittimet: ilmaisu ja voimakkuus kirkastavat, vibrato elää nuoteittain
 BOWED = _t(filter_expr=2.5, vel_attack=3, vibrato_var=.8)
 
@@ -200,11 +212,15 @@ GM_PROGRAM = {
     15: _t(wave="pulse12", decay=.8, filter="low", cutoff=3000, filter_env=1.5,  # dulcimer
            filter_decay=.2, detune=10),
     # urut
-    16: _t(sub=.5),                                                              # drawbar
-    17: _t(decay=.25, sustain=.6, sub=.4, filter_env=1.5, filter_decay=.1),      # perkussiourut
-    18: _t(drive=.4, sub=.4, detune=8, tremolo=.2, tremolo_rate=6),              # rock-urut (leslie)
-    19: _t(sub=.7, detune=8, attack=.06, release=.4, cutoff=2500),               # kirkkourut
-    20: _t(wave="pulse25", detune=10, cutoff=2000),                              # harmoni
+    # urut wavetablella: rekisterien osasävelet suoraan aaltoon (sub = 16')
+    16: _t(**ORGAN, table="drawbar", sub=.5, volume=.98),                        # drawbar
+    17: _t(**ORGAN, table="drawbar", table2="principal", morph_env=1,           # perkussiourut: 2 2/3'
+           morph_decay=.3, sub=.4, volume=.81),                                  # isku vaimenee
+    18: _t(**ORGAN, table="drawbar", drive=.4, sub=.4, detune=6, tremolo=.2,    # rock-urut (leslie)
+           tremolo_rate=6, volume=.62),
+    19: _t(**ORGAN, table="plenum", sub=.6, detune=3, attack=.06, release=.5,   # kirkkourut: plenum
+           reverb=.8, volume=.8),
+    20: _t(**dict(ORGAN, cutoff=4000), table="reed", detune=5, volume=1.31),    # harmoni (ruokopilli)
     21: _t(wave="pulse25", detune=18, attack=.03, cutoff=2500),                  # harmonikka (musette)
     22: _t(wave="pulse12", vibrato=15, attack=.03, cutoff=2500, filter_vel=1, detune=0),   # huuliharppu
     23: _t(wave="pulse25", detune=14),                                           # bandoneon
@@ -254,10 +270,11 @@ GM_PROGRAM = {
            drift=5, spread=.6),            # hidas jousisto
     50: _t(detune=16, cutoff=2500, filter_env=1, filter_decay=.5),               # syntikkajouset 1
     51: _t(wave="pulse25", pwm=.2, pwm_rate=.6, detune=10),                      # syntikkajouset 2
-    52: _t(wave="pulse25", pwm=.25, pwm_rate=.4, attack=.15, cutoff=1200,        # kuoro aa
-           vibrato=8, detune=10),
-    53: _t(wave="triangle", attack=.12, cutoff=900, vibrato=6, detune=8),        # kuoro oo
-    54: _t(wave="pulse12", pwm=.3, pwm_rate=.3, cutoff=1500),                    # syntikkaääni
+    # kuoro wavetablella: vokaalien formantit pysyvät paikallaan, laulajat eri vireessä ja paikoissa
+    52: _t(**CHOIR, table="a", volume=.96),                                      # kuoro aa
+    53: _t(**CHOIR, table="o", table2="u", morph=.4, volume=.66),                # kuoro oo
+    54: _t(**dict(CHOIR, vibrato_delay=.2, drift=2, spread=.3), table="a",      # syntikkaääni: u -> a
+           table2="u", morph_env=1, morph_decay=.8, volume=1.11),
     55: _t(wave="saw", attack=.002, decay=.4, sustain=0, release=.2, sync=2,     # orkesteri-isku
            sync_env=2, sync_decay=.15, drive=.5, sub=.4, detune=15),
     # vasket
@@ -295,7 +312,9 @@ GM_PROGRAM = {
     82: _t(vibrato=20, pwm=0),                                                   # calliope
     83: _t(wave="pulse12", filter_env=3, filter_decay=.05),                      # chiff
     84: _t(wave="saw", pwm=0, drive=.6),                                         # charang
-    85: _t(wave="pulse25", pwm=.3, pwm_rate=.4),                                 # voice-lead
+    85: _t(wave="table", table="a", table2="e", morph=.3, pwm=0, vibrato=14,    # voice-lead
+           vibrato_delay=.15, vibrato_var=.5, cutoff=6000, resonance=.707, filter_env=0,
+           volume=1.25),
     86: _t(wave="saw", pwm=0, ring=1.5, ring_mix=.5),                            # kvintit
     87: _t(wave="saw", pwm=0, sub=.6, drive=.4),                                 # basso + lead
     # padit
@@ -426,7 +445,7 @@ def default_instrument(program, ch):
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
                 "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT,
-                "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT}
+                "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
@@ -435,7 +454,7 @@ def default_instrument(program, ch):
             **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8])),
             **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
             "kit": "standard", **EXTRA_DEFAULT, "reverb": FAMILY_REVERB.get((program or 0) // 8, .5),
-            **FM_DEFAULT, **BOW_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
+            **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -554,6 +573,11 @@ def parse_value(path, sec, key, raw):
     if key == "kit":
         if raw not in KITS:
             raise MidiError("%s: [%s] tuntematon kit = %s (on: %s)" % (path, sec, raw, ", ".join(KITS)))
+        return raw
+    if key in ("table", "table2"):
+        names = TABLES + (["none"] if key == "table2" else [])
+        if raw not in names:
+            raise MidiError("%s: [%s] tuntematon %s = %s (on: %s)" % (path, sec, key, raw, ", ".join(names)))
         return raw
     if key == "filter":
         if raw not in FILTERS:
@@ -702,14 +726,17 @@ def c_inst(i):
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
-            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff}") % (
+            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff, "
+            "%d, %d, %.3ff, %.3ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
         i["filter_env"], i["filter_decay"], i["filter_vel"], i["detune"],
         *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])], *(i[k] for k in EXTRA_KEYS),
         0 if i.get("frame", 1) else 1,                     # MusicInstrument.frame_off
-        *(i[k] for k in FM_KEYS), *(i[k] for k in BOW_KEYS))
+        *(i[k] for k in FM_KEYS), *(i[k] for k in BOW_KEYS),
+        TABLES.index(i["table"]), TABLES.index(i["table2"] if i["table2"] != "none" else i["table"]),
+        *(i[k] for k in WT_KEYS))
 
 
 MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3, "MEV_PROGRAM": 4}   # midisidious.h

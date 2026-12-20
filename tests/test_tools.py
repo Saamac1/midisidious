@@ -57,7 +57,8 @@ def write_mid(data, cfg=None):
     return f.name
 
 
-BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f"   # c_inst: jousiavaimet pois (oletus)
+WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f"                                 # c_inst: wavetable-avaimet (oletus)
+BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f, " + WT_OFF   # jouset pois
 FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f, " + BOW_OFF   # FM pois ja jousiavaimet pois
 PIANO_FM = "1.0000f, 0.000f, 1.200f, 0.0800f, 0.000f, 0.000f, " + BOW_OFF  # oletuspiano: FM-vasaraisku
 TEMPO_120 = b"\xff\x51\x03\x07\xa1\x20"            # 500 000 us / neljännes
@@ -201,7 +202,7 @@ class Mid2cTest(unittest.TestCase):
         progs = [(e[2], e[3]) for e in song["events"] if e[1] == "MEV_PROGRAM"]
         self.assertEqual(len(progs), 3)                              # sama soitin uudestaan ei ole vaihto
         organ, harp, strings = (prog[i] for _, i in progs)
-        self.assertEqual((organ["wave"], organ["volume"], organ["pan"]), ("square", .3, -.5))
+        self.assertEqual((organ["wave"], organ["volume"], organ["pan"]), ("table", .3, -.5))   # kirkkourut: wavetable
         self.assertEqual(harp, insts[0])
         self.assertEqual((strings["wave"], strings["sustain"], strings["pan"]), ("saw", .7, .5))
         self.assertEqual(len(prog), 3)
@@ -306,12 +307,25 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(mid2c.default_instrument(38, 0)["fm_index"], 0)    # SID-basso säilyy
         self.assertEqual(mid2c.default_instrument(0, 9)["fm_index"], 0)     # rummut
 
+    def test_wavetable(self):
+        for p, t in ((16, "drawbar"), (19, "plenum"), (20, "reed"), (52, "a"), (53, "o")):   # urut ja kuoro
+            i = mid2c.default_instrument(p, 0)
+            self.assertEqual((i["wave"], i["table"]), ("table", t))
+        self.assertEqual(mid2c.default_instrument(0, 0)["wave"], "saw")             # muut ennallaan
+        cfg = "[1]\nwave = table\ntable = flute\ntable2 = o\nmorph = 0.3\nmorph_env = -0.5\nmorph_decay = 2\n"
+        song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        c = mid2c.c_inst(song["insts"][0])
+        self.assertTrue(c.startswith("{MUS_TABLE,"))
+        self.assertTrue(c.endswith(", 6, 3, 0.300f, -0.500f, 2.000f}"), c)
+        song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), "[1]\nwave = table\ntable = u\n")
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 4, 4, 0.000f, 0.000f, 0.500f}"))   # table2 = sama
+
     def test_bowed(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
         cfg = ("[1]\nfilter_expr = 2\nvel_attack = 1.5\nvibrato_delay = 0.4\nvibrato_var = 0.6\n"
                "vibrato_tone = 0.5\n")
         insts = self.convert(data, cfg)["insts"]
-        self.assertTrue(mid2c.c_inst(insts[0]).endswith(", 2.000f, 1.500f, 0.400f, 0.600f, 0.500f, 0.00f, 0.050f, 0.00f, 0.000f}"))
+        self.assertTrue(mid2c.c_inst(insts[0]).endswith(", 2.000f, 1.500f, 0.400f, 0.600f, 0.500f, 0.00f, 0.050f, 0.00f, 0.000f, %s}" % WT_OFF))
         self.assertTrue(mid2c.c_inst(insts[1]).endswith(", %s}" % BOW_OFF))   # oletus: pois
         for p in (40, 41, 42, 43, 44, 48, 49, 110):                         # jousisoittimet elävät (110 fiddle)
             with self.subTest(program=p):
@@ -372,6 +386,9 @@ class Mid2cTest(unittest.TestCase):
                          ("[2]\nvibrato_delay = -1\n", r"vibrato_delay = -1 ei ole välillä"),
                          ("[2]\nvibrato_var = 2\n", r"vibrato_var = 2 ei ole välillä"),
                          ("[2]\nscoop = 200\n", r"scoop = 200 ei ole välillä"),
+                         ("[2]\ntable = x\n", r"tuntematon table = x"),
+                         ("[2]\ntable2 = none2\n", r"tuntematon table2 = none2"),
+                         ("[2]\nmorph = 2\n", r"morph = 2 ei ole välillä"),
                          ("[2]\ndrift = 60\n", r"drift = 60 ei ole välillä"),
                          ("[2]\nspread = 2\n", r"spread = 2 ei ole välillä"),
                          ("[2]\nbow_noise = 0.5\n", r"\[2\] tuntematon asetus bow_noise"),
