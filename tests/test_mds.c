@@ -1052,6 +1052,24 @@ static void test_bowed(void)
     CHECK(bright_spread(fbuf, 13230, 39690, 401) > 3 * bright_spread(abuf, 13230, 39690, 401));
 }
 
+static void test_bow_attack(void)
+{
+    static const MusicEvent A4[] = { { 0, MEV_ON, 0, 69, 127 }, { 950, MEV_OFF, 0, 69, 0 },
+                                     { 2000, MEV_CC, 0, 7, 127 } };
+    /* scoop: sävel alkaa alakanttiin (100 senttiä, 0,2 s) ja nousee paikalleen */
+    MusicInstrument in = plain(MUS_SINE);
+    in.scoop = 100; in.scoop_time = .2f;
+    play_bowed(&in, A4, 3, fbuf);
+    double z0 = zc_window(fbuf, 220, 3750, 44100), z1 = zc_window(fbuf, 13230, 39690, 44100);
+    CHECK(z0 < 432);
+    CHECK(z1 > 436 && z1 < 444);
+    MusicInstrument still = plain(MUS_SINE);                       /* pelkkä scoop_time: ei vaikutusta */
+    play_bowed(&still, A4, 3, abuf);
+    in = still; in.scoop_time = .3f;
+    play_bowed(&in, A4, 3, fbuf);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -1133,6 +1151,7 @@ int main(void)
     test_frame_mode();
     test_fm();
     test_bowed();
+    test_bow_attack();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

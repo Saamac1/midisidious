@@ -198,6 +198,10 @@ static float voice_sample(Mds *m, MdsVoice *v)
         if (v->fm) fm_update(v, mt);
     }
     float f = v->f0;
+    if (v->scoop_oct != 0.0f && mt < v->scoop_t) {   /* jousen isku: alakanttiin, nousee paikalleen */
+        float r = 1.0f - mt / v->scoop_t;
+        f *= exp2f(v->scoop_oct * r * r);
+    }
     if (v->wave == W_NOISE) {
         x = rnd(m) * 2.0f - 1.0f;
     } else {
@@ -508,6 +512,10 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->vib_tone = in->vibrato_tone;
     }
     v->fc_expr = in->filter_expr;
+    if (in->scoop > 0.0f && in->wave != MUS_NOISE) {         /* jousen isku */
+        v->scoop_oct = -in->scoop / 1200.0f;
+        v->scoop_t = in->scoop_time > 0.0f ? in->scoop_time : .05f;
+    }
     if (in->filter > MUS_FILTER_NONE && in->filter <= MUS_FILTER_BAND) {   /* soittimen suodatin */
         v->filtered = 1;
         v->ftype = in->filter;

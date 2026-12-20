@@ -19,7 +19,8 @@ musiikkimoottoriksi.
   säännöllä, joten korkeat nuotit eivät laskostu.
 - **Elävät jouset:** ilmaisu (CC 11) avaa ja sulkee suodatinta jatkuvasti,
   hiljainen nuotti alkaa hitaammin, vibrato alkaa viiveellä, vaihtelee
-  nuoteittain ja heiluttaa myös sävyä. Toimii millä tahansa soittimella.
+  nuoteittain ja heiluttaa myös sävyä; jousen isku: sävel nousee paikalleen
+  alakanttiin alkaen. Toimii millä tahansa soittimella.
 - **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
   (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
 - **Ruututila** (`[song] frame_rate = 50`): vibrato, PWM, tremolo, arpeggio,
@@ -109,7 +110,7 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
   kanttina (parittomat yläsävelet)
 - leadit: saha-lead syncillä, kvintti-lead rengasmodulaatiolla
 - jouset ja jousiyhtyeet: ilmaisu ja voimakkuus kirkastavat, vibrato voimistuu
-  viiveellä ja elää nuoteittain; tremolojouset tremololla; pizzicato, harppu ja patarummut
+  viiveellä ja elää nuoteittain, isku nousee paikalleen; tremolojouset tremololla; pizzicato, harppu ja patarummut
   näppäiltyinä tai lyötyinä, vaikka GM laskee ne jousiin
 - särökitarat saturaatiolla, cembalo ja clavinet kapealla pulssilla
 
@@ -233,6 +234,7 @@ kit = orchestra
 | `vibrato_delay` | s (0–5): vibrato alkaa nollasta ja voimistuu täyteen tässä ajassa |
 | `vibrato_var` | 0–1: vibraton nopeus (±15 %), syvyys (±30 %) ja vaihe vaihtelevat nuoteittain; renderöinti toistuu silti samana |
 | `vibrato_tone` | 0–4 oktaavia: vibrato heiluttaa myös rajataajuutta (kuin viulun kopan resonanssit); vaatii suodattimen |
+| `scoop`, `scoop_time` | senttejä (0–100): sävel alkaa alakanttiin ja nousee paikalleen ajassa `scoop_time` (0–1 s, oletus 0,05) |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.
 

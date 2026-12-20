@@ -80,6 +80,7 @@ typedef struct {
     float   vibrato_delay;     /* s: vibrato alkaa nollasta ja voimistuu täyteen tässä ajassa */
     float   vibrato_var;       /* 0..1: vibraton nopeus, syvyys ja vaihe vaihtelevat nuoteittain */
     float   vibrato_tone;      /* oktaaveja: vibrato heiluttaa myös rajataajuutta (kopan resonanssit) */
+    float   scoop, scoop_time; /* senttejä: sävel alkaa alakanttiin ja nousee paikalleen tässä ajassa (s) */
 } MusicInstrument;
 
 typedef struct {
@@ -140,6 +141,7 @@ typedef struct {
     float    pfm, fm_y1, fm_y2;              /* modulaattorin vaihe ja kaksi edellistä arvoa (takaisinkytkentä) */
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
+    float    scoop_oct, scoop_t;             /* jousen isku: alkuvire (okt) ja nousun kesto (s) */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;

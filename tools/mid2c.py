@@ -64,6 +64,8 @@ KAPPALE.mid.himmeli.cfg (INI):
     vibrato_delay = 0.3    # s: vibrato voimistuu nollasta täyteen
     vibrato_var = 0.5      # 0–1: vibraton nopeus, syvyys ja vaihe vaihtelevat nuoteittain
     vibrato_tone = 0.4     # oktaaveja: vibrato heiluttaa myös sävyä (kopan resonanssit)
+    scoop = 15             # senttejä: sävel alkaa alakanttiin ja nousee paikalleen …
+    scoop_time = 0.05      # … tässä ajassa (s)
 
 [song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz);
 reverb = 0.25 kytkee master-kaiun (room = tilan koko, damping = diskantin vaimeneminen, 0–1).
@@ -114,7 +116,7 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "frame": (0, 1), "fm_ratio": (.0625, 32), "fm_index": (0, 20), "fm_env": (-20, 20),
               "fm_decay": (0, 10), "fm_vel": (0, 10), "fm_feedback": (0, 1),
               "filter_expr": (0, 4), "vel_attack": (0, 4), "vibrato_delay": (0, 5), "vibrato_var": (0, 1),
-              "vibrato_tone": (0, 4)}
+              "vibrato_tone": (0, 4), "scoop": (0, 100), "scoop_time": (0, 1)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -129,8 +131,9 @@ FAMILY_REVERB = {4: .2, 6: .65, 11: .75}
 EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1, "frame": 1}
 FM_KEYS = ("fm_ratio", "fm_index", "fm_env", "fm_decay", "fm_vel", "fm_feedback")
 FM_DEFAULT = dict(zip(FM_KEYS, (1, 0, 0, .5, 0, 0)))
-BOW_KEYS = ("filter_expr", "vel_attack", "vibrato_delay", "vibrato_var", "vibrato_tone")
-BOW_DEFAULT = dict.fromkeys(BOW_KEYS, 0)
+BOW_KEYS = ("filter_expr", "vel_attack", "vibrato_delay", "vibrato_var", "vibrato_tone",
+            "scoop", "scoop_time")
+BOW_DEFAULT = {**dict.fromkeys(BOW_KEYS, 0), "scoop_time": .05}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
 CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit"}
@@ -221,17 +224,22 @@ GM_PROGRAM = {
     39: _t(wave="fm", **_soft(1500, .5), fm_index=.7, fm_env=2.7, fm_decay=.15,  # syntikkabasso 2 (FM-basso)
            fm_feedback=.2, fm_vel=1.3, sub=.3, glide=.03, volume=1.3),
     # jouset
-    40: _t(**BOWED, vibrato=14, cutoff=2500, vibrato_delay=.45, vibrato_tone=.7),  # viulu
-    41: _t(**BOWED, cutoff=2000, vibrato_delay=.5, vibrato_tone=.6),              # alttoviulu
-    42: _t(**BOWED, cutoff=1500, sub=.2, vibrato_delay=.55, vibrato_tone=.55),    # sello
-    43: _t(**BOWED, cutoff=900, sub=.4, drive=.2, vibrato_delay=.65, vibrato_tone=.35),  # kontrabasso
-    44: _t(**BOWED, tremolo=.6, tremolo_rate=9, vibrato_delay=.45, vibrato_tone=.35),  # tremolojouset
+    40: _t(**BOWED, vibrato=14, cutoff=2500, vibrato_delay=.45, vibrato_tone=.7,  # viulu
+          scoop=15),
+    41: _t(**BOWED, cutoff=2000, vibrato_delay=.5, vibrato_tone=.6,               # alttoviulu
+          scoop=12),
+    42: _t(**BOWED, cutoff=1500, sub=.2, vibrato_delay=.55, vibrato_tone=.55,     # sello
+          scoop=10),
+    43: _t(**BOWED, cutoff=900, sub=.4, drive=.2, vibrato_delay=.65, vibrato_tone=.35,   # kontrabasso
+          scoop=8),
+    44: _t(**BOWED, tremolo=.6, tremolo_rate=9, vibrato_delay=.45, vibrato_tone=.35,   # tremolojouset
+          scoop=6),
     45: _t(**PLUCK, decay=.3, release=.1, filter_env=1.5, filter_decay=.15),     # pizzicato
     46: _t(**PLUCK, wave="triangle", decay=1.2, release=.3, filter="none"),      # harppu
     47: _t(**PLUCK, wave="triangle", decay=.8, release=.3, filter="none", sub=.3),   # patarummut
     # yhtyeet ja kuorot
-    48: _t(**BOWED, vibrato_delay=.65, vibrato_tone=.45),                        # jousisto
-    49: _t(**BOWED, attack=.25, vibrato_delay=.65, vibrato_tone=.45),            # hidas jousisto
+    48: _t(**BOWED, vibrato_delay=.65, vibrato_tone=.45, scoop=6),                        # jousisto
+    49: _t(**BOWED, attack=.25, vibrato_delay=.65, vibrato_tone=.45, scoop=6),            # hidas jousisto
     50: _t(detune=16, cutoff=2500, filter_env=1, filter_decay=.5),               # syntikkajouset 1
     51: _t(wave="pulse25", pwm=.2, pwm_rate=.6, detune=10),                      # syntikkajouset 2
     52: _t(wave="pulse25", pwm=.25, pwm_rate=.4, attack=.15, cutoff=1200,        # kuoro aa
@@ -305,7 +313,8 @@ GM_PROGRAM = {
     107: _t(decay=.6, sustain=0),                                                # koto
     108: _t(wave="sine", ring=3, ring_mix=.25, decay=.4, sustain=0),             # kalimba
     109: _t(wave="pulse12", decay=.1, sustain=.9, detune=10, sub=.3),            # säkkipilli
-    110: _t(wave="saw", decay=.2, sustain=.7, vibrato=16, filter="low", cutoff=2500, detune=6),  # fiddle
+    110: _t(**BOWED, wave="saw", attack=.05, decay=.2, sustain=.7, vibrato=16,   # fiddle (jousi)
+            filter="low", cutoff=2500, detune=6, vibrato_delay=.45, vibrato_tone=.7, scoop=15),
     111: _t(wave="pulse12", decay=.2, sustain=.7, vibrato=14, filter="low", cutoff=3000),       # shanai
     # lyömäsoittimet
     112: _t(wave="fm", fm_ratio=5.4, fm_index=1, fm_env=1.3, fm_decay=.4, decay=.6,  # kulkuset
@@ -655,7 +664,7 @@ def c_inst(i):
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
-            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff}") % (
+            "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
