@@ -738,6 +738,127 @@ static void test_reverb(void)
     }
 }
 
+/* ruututila: soittaa kappaleen ruututaajuudella fr (0 = pois) puskuriin out */
+static float fbuf[44100 * 2];
+static void play_framed(const MusicSong *base, float fr, int rate, float *out, int frames)
+{
+    static MusicSong song;
+    song = *base;
+    song.frame_rate = fr;
+    mds_init(&mds, rate, 5);
+    mds_play(&mds, &song);
+    render(&mds, out, frames);
+}
+
+static double win_peak(const float *st, int from, int to)         /* vasen kanava */
+{
+    double p = 0;
+    for (int i = from; i < to; i++) if (fabs(st[2 * i]) > p) p = fabs(st[2 * i]);
+    return p;
+}
+
+static int all_finite(const float *st, int frames)
+{
+    for (int i = 0; i < 2 * frames; i++) if (!isfinite(st[i])) return 0;
+    return 1;
+}
+
+static void test_frame_mode(void)
+{
+    static const MusicEvent A4[] = { { 0, MEV_ON, 0, 69, 127 }, { 1000, MEV_OFF, 0, 69, 0 },
+                                     { 2000, MEV_CC, 0, 7, 127 } };
+    MusicSong song = test_song();
+    song.ev = A4; song.count = 3;
+
+    /* tremolo 5 Hz: ruututilassa voimakkuus pysyy ruudun (20 ms) ajan samana, tasaisena ei;
+       ruutu 5 alkaa näytteestä 882 * 5 - 1 = 4409 (t = 0,1 s, jyrkin kohta) */
+    song.inst[0] = plain(MUS_SINE);
+    song.inst[0].tremolo = 1; song.inst[0].tremolo_rate = 5;
+    play_framed(&song, 0, 44100, abuf, 441 * 20);
+    double s1 = win_peak(abuf, 4420, 4851), s2 = win_peak(abuf, 4851, 5282);
+    CHECK(fabs(s1 / s2 - 1) > .05);
+    play_framed(&song, 50, 44100, abuf, 441 * 20);
+    double f1 = win_peak(abuf, 4420, 4851), f2 = win_peak(abuf, 4851, 5282);
+    CHECK(fabs(f1 / f2 - 1) < .01);
+    double f3 = win_peak(abuf, 5300, 5731);          /* seuraava ruutu: porras ylös */
+    CHECK(f3 > f2 * 1.1);
+
+    /* frame_off: soitin jättäytyy pois -> bitilleen sama kuin ilman ruututilaa; samoin
+       kappale ilman ruututilaa soi aina samoin (oletus ennallaan) */
+    song.inst[0].vib_cents = 30; song.inst[0].vib_rate = 6;
+    song.inst[0].wave = MUS_PULSE; song.inst[0].pwm = .3f; song.inst[0].pwm_rate = 3;
+    play_framed(&song, 0, 44100, abuf, 22050);
+    song.inst[0].frame_off = 1;
+    play_framed(&song, 50, 44100, fbuf, 22050);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 22050) == 0);
+    song.inst[0].frame_off = 0;
+    play_framed(&song, 50, 44100, fbuf, 22050);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 22050) != 0);
+
+    /* arpeggio 30 Hz, ruutu 50 Hz: askel pyöristyy kahteen ruutuun (40 ms): A3, E4, A4;
+       ruudut k alkavat näytteestä 882 k - 1 */
+    static const MusicEvent CHORD[] = {
+        { 0, MEV_ON, 0, 57, 127 }, { 0, MEV_ON, 0, 64, 127 }, { 0, MEV_ON, 0, 69, 127 },
+        { 400, MEV_OFF, 0, 57, 0 }, { 400, MEV_OFF, 0, 64, 0 }, { 400, MEV_OFF, 0, 69, 0 },
+        { 2000, MEV_CC, 0, 7, 127 } };
+    song.ev = CHORD; song.count = 7;
+    song.inst[0] = plain(MUS_SINE);
+    song.inst[0].arp = 30;
+    play_framed(&song, 50, 44100, abuf, 441 * 30);
+    double z1 = zc_window(abuf, 100, 1700, 44100), z2 = zc_window(abuf, 1800, 3500, 44100);
+    double z3 = zc_window(abuf, 3600, 5250, 44100);
+    CHECK(z1 > 200 && z1 < 240);
+    CHECK(z2 > 305 && z2 < 355);
+    CHECK(z3 > 415 && z3 < 465);
+    play_framed(&song, 0, 44100, abuf, 441 * 30);    /* tasaisena 33 ms: 67–79 ms jo A4 */
+    double zs = zc_window(abuf, 2950, 3500, 44100);
+    CHECK(zs > 390);
+
+    /* glide, suodattimen ja syncin pyyhkäisy porrastettuina: äärelliset ja eri kuin tasaisina */
+    static const MusicEvent LEG[] = { { 0, MEV_ON, 0, 45, 127 }, { 150, MEV_ON, 0, 57, 127 },
+                                      { 160, MEV_OFF, 0, 45, 0 }, { 600, MEV_OFF, 0, 57, 0 },
+                                      { 2000, MEV_CC, 0, 7, 127 } };
+    song.ev = LEG; song.count = 5;
+    song.inst[0] = plain(MUS_SAW);
+    song.inst[0].glide = .2f;
+    song.inst[0].filter = MUS_FILTER_LOW; song.inst[0].cutoff = 600; song.inst[0].resonance = 2;
+    song.inst[0].filter_env = 3; song.inst[0].filter_decay = .3f;
+    song.inst[0].sync = 1.5f; song.inst[0].sync_env = 1; song.inst[0].sync_decay = .3f;
+    static const int RATES[] = { 44100, 48000 };
+    static const float FRS[] = { 50, 60 };
+    for (int r = 0; r < 2; r++) {
+        int n = RATES[r] * 7 / 10;
+        play_framed(&song, 0, RATES[r], abuf, n);
+        play_framed(&song, FRS[r], RATES[r], fbuf, n);
+        CHECK(all_finite(fbuf, n));
+        CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * (size_t)n) != 0);
+        CHECK(win_rms(fbuf, RATES[r] / 10, RATES[r] / 2) > 1e-3);
+    }
+    /* suodattimen porras: kirkkaus pysyy ruudun ajan samana (20 ms: 4409..5291) */
+    static const MusicEvent ONE[] = { { 0, MEV_ON, 0, 69, 127 }, { 600, MEV_OFF, 0, 69, 0 },
+                                      { 2000, MEV_CC, 0, 7, 127 } };
+    song.ev = ONE; song.count = 3;
+    song.inst[0].sync = 0; song.inst[0].glide = 0; song.inst[0].resonance = .707f;
+    song.inst[0].filter_decay = 1;                   /* 0,1–0,12 s: rajataajuus laskee 0,2 oktaavia */
+    play_framed(&song, 50, 44100, fbuf, 441 * 20);
+    double b1 = brightness(fbuf, 4420, 4821), b2 = brightness(fbuf, 4851, 5252);   /* 4 jaksoa */
+    double b3 = brightness(fbuf, 5300, 5701);
+    CHECK(fabs(b1 / b2 - 1) < .05);
+    CHECK(b3 < b2 * .92);
+
+    /* rummut: tomin putoava sävel porrastuu, ja frame = 0 rumpukanavalla pitää tasaisena */
+    static const MusicEvent TOM[] = { { 0, MEV_ON, 9, 45, 127 }, { 2000, MEV_CC, 9, 7, 127 } };
+    song = test_song();
+    song.ev = TOM; song.count = 2;
+    play_framed(&song, 0, 44100, abuf, 441 * 30);
+    play_framed(&song, 50, 44100, fbuf, 441 * 30);
+    CHECK(all_finite(fbuf, 441 * 30));
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 441 * 30) != 0);
+    song.inst[9].frame_off = 1;
+    play_framed(&song, 50, 44100, fbuf, 441 * 30);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 441 * 30) == 0);
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -816,6 +937,7 @@ int main(void)
     test_low_end_and_sid();
     test_programs_and_kits();
     test_reverb();
+    test_frame_mode();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

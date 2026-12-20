@@ -7,9 +7,11 @@ render – MIDI-tiedosto suoraan WAV- tai MP3-tiedostoksi midisidious-soittimell
     tools/render.py KAPPALE.mid -o ulos.mp3     # päätteen mukaan WAV tai MP3
     tools/render.py KAPPALE.mid --cfg oma.cfg --level 0.08
     tools/render.py KAPPALE.mid --reverb 0.3 --room 0.8 --damping 0.4
+    tools/render.py KAPPALE.mid --frame-rate 50 --frame-events   # C64-tyylinen ruututila
 
 Asetukset luetaan MIDIn vierestä (KAPPALE.mid.himmeli.cfg), ellei --cfg anna muuta.
---reverb, --room ja --damping korvaavat asetusten [song]-arvot; muut asetukset säilyvät.
+--reverb, --room, --damping, --frame-rate ja --frame-events korvaavat asetusten
+[song]-arvot; muut asetukset säilyvät.
 Tekee väliaikaiskansiossa saman kuin käsin: mid2c.py -> C-data, käännös
 mdswav-ohjelmaksi ja soitto. Tarvitaan C-kääntäjä (CC, oletus cc) ja Python 3.
 """
@@ -45,6 +47,17 @@ def unit(text):
         raise argparse.ArgumentTypeError("ei luku: %s" % text)
     if not 0 <= v <= 1:
         raise argparse.ArgumentTypeError("%s ei ole välillä 0–1" % text)
+    return v
+
+
+def frame_rate(text):
+    """argparse: ruututaajuus 0 (pois) tai 10–400 Hz."""
+    try:
+        v = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("ei luku: %s" % text)
+    if not (v == 0 or 10 <= v <= 400):
+        raise argparse.ArgumentTypeError("%s: 0 (pois) tai 10–400 Hz" % text)
     return v
 
 
@@ -87,6 +100,10 @@ def main():
     ap.add_argument("--reverb", type=unit, help="master-kaiun määrä 0–1 (0.3 ≈ sali, 0 = pois)")
     ap.add_argument("--room", type=unit, help="kaiun tilan koko 0–1 (oletus 0.7)")
     ap.add_argument("--damping", type=unit, help="diskantin vaimeneminen kaiussa 0–1 (oletus 0.5)")
+    ap.add_argument("--frame-rate", type=frame_rate, metavar="HZ",
+                    help="ruututila: modulaatiot porrastuvat kuin C64:llä (50 PAL, 60 NTSC, 0 = pois)")
+    ap.add_argument("--frame-events", action="store_const", const=1,
+                    help="ruututilassa myös nuottien ajoitus ruutuihin")
     args = ap.parse_args()
 
     if not os.path.isfile(args.midi):
@@ -106,7 +123,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mdsrender") as tmp:
         mid = os.path.join(tmp, SONG + ".mid")
         shutil.copyfile(args.midi, mid)
-        song = {k: getattr(args, k) for k in ("reverb", "room", "damping") if getattr(args, k) is not None}
+        song = {k: getattr(args, k) for k in ("reverb", "room", "damping", "frame_rate", "frame_events")
+                if getattr(args, k) is not None}
         if os.path.isfile(cfg):
             print("render: asetukset %s" % cfg)
         if song:

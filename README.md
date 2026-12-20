@@ -14,6 +14,11 @@ musiikkimoottoriksi.
   jossa on pitkä matala runko ja erillinen isku.
 - **SID-temput:** rengasmodulaatio, hard sync pyyhkäisyllä, arpeggio
   (kanavan sointu vuorotellen yhdellä äänellä) ja glide.
+- **Ruututila** (`[song] frame_rate = 50`): vibrato, PWM, tremolo, arpeggio,
+  glide, suodattimen ja syncin pyyhkäisyt sekä rumpujen putoava sävel
+  etenevät portaittain ruudun välein kuin C64-soittorutiinissa (60 = NTSC,
+  100–200 = multispeed). `frame_events = 1` siirtää lisäksi nuotit ruutuihin.
+  Kanava tai soitin voi jäädä tasaiseksi (`frame = 0`). Oletuksena pois.
 - **Master-kaiku** (Freeverb): kanavakohtainen lähetys (`reverb`, CC 91),
   ei bassoa kaikuun (alle 200 Hz leikataan), stereo. Oletuksena pois;
   `[song] reverb = 0.3` kytkee. Puskurit ovat kiinteitä (noin 110 kt
@@ -48,6 +53,7 @@ MIDIn vierestä, `KAPPALE.mid.himmeli.cfg`):
     tools/render.py kappale.mid --mp3            # -> kappale.mp3 (lame tai ffmpeg)
     tools/render.py kappale.mid -o ulos.mp3 --cfg oma.cfg --level 0.08
     tools/render.py kappale.mid --reverb 0.3 --room 0.8 --mp3   # kaiku; muut asetukset säilyvät
+    tools/render.py kappale.mid --frame-rate 50 --frame-events  # C64-tyylinen ruututila
     make renderoi MIDI=kappale.mid ULOS=ulos.mp3
 
 Tarvitaan C99-kääntäjä ja Python 3 (vain vakiokirjasto).
@@ -108,7 +114,7 @@ Osiot pienimmästä tärkeimpään (myöhempi voittaa):
 | `[program P]` | GM-soitinta P (1–128, esim. 49 = String Ensemble 1) kaikilla kanavilla paitsi 10 |
 | `[N]` | kanavaa N (1–16), kaikkia sen soittimia |
 | `[N program P]` | kanavaa N soittimella P |
-| `[song]` | koko kappaletta (`volume`, `bass`, `reverb`, `room`, `damping`) |
+| `[song]` | koko kappaletta (`volume`, `bass`, `reverb`, `room`, `damping`, `frame_rate`, `frame_events`) |
 
 ```ini
 [song]
@@ -186,6 +192,9 @@ kit = orchestra
 | `reverb` (`[song]`) | 0–1: master-kaiun määrä (0 = pois). 0,3 ≈ -11 dB kuivan alapuolella: luonnollinen sali |
 | `room`, `damping` (`[song]`) | 0–1: tilan koko (oletus 0,7) ja diskantin vaimeneminen hännässä (oletus 0,5) |
 | `bass` (`[song]`) | dB (-12…12): koko kappaleen alataajuuksien korostus, low shelf 100 Hz |
+| `frame_rate` (`[song]`) | Hz: ruututila, 0 = pois (oletus) tai 10–400 (50 PAL, 60 NTSC, 100–200 multispeed). Modulaatiot porrastuvat ruutuihin nuotin alusta; arpeggion askel on kokonainen määrä ruutuja (`arp = 50` ruudulla 50 = 1 ruutu/nuotti). ADSR pysyy tasaisena kuten SID:llä |
+| `frame_events` (`[song]`) | 0/1: ruututilan kanavien nuotit ja ohjaimet seuraavaan ruutuun (ajoitus heittää enintään yhden ruudun); ruutua lyhyempi nuotti soi yhden ruudun |
+| `frame` | 0/1: kanava tai soitin ruututilassa (oletus 1); `frame = 0` pitää esim. jouset tasaisina |
 
 Tuntematon osio, avain tai arvo on käännösvirhe.
 

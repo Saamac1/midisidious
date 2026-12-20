@@ -52,9 +52,14 @@ KAPPALE.mid.himmeli.cfg (INI):
     tremolo = 0.3          # 0–1: voimakkuuden vaihtelu …
     tremolo_rate = 6       # … Hz
     reverb = 0.5           # 0–1: lähetys master-kaikuun ([song] reverb)
+    frame = 0              # 1 = ruututilassa (oletus), 0 = modulaatiot tasaisina
 
 [song]-osion bass = 4 korostaa koko kappaleen alataajuuksia (dB, low shelf 100 Hz);
 reverb = 0.25 kytkee master-kaiun (room = tilan koko, damping = diskantin vaimeneminen, 0–1).
+frame_rate = 50 kytkee ruututilan: vibrato, PWM, tremolo, arpeggio, glide, suodattimen ja syncin
+pyyhkäisyt ja rumpujen putoava sävel porrastuvat ruutuihin kuin C64-soittorutiinissa (60 = NTSC,
+100–200 = multispeed). frame_events = 1 siirtää lisäksi mukana olevien kanavien tapahtumat
+seuraavaan ruutuun (ajoitus kuin soittorutiinissa).
 Soitinvaihdot kesken kappaleen säilyvät: jokaisella kanavan ja soittimen
 yhdistelmällä on oma soitin. Osiot pienimmästä tärkeimpään:
 
@@ -72,6 +77,7 @@ Vain Pythonin vakiokirjasto.
 """
 import argparse
 import configparser
+import math
 import os
 import re
 import struct
@@ -92,15 +98,20 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "filter_key": (0, 1), "filter_env": (-8, 8), "filter_decay": (0, 10), "filter_vel": (0, 4),
               "detune": (0, 100), "sub": (0, 1), "drive": (0, 1), "ring": (0, 16), "sync": (0, 16),
               "sync_env": (-4, 4), "sync_decay": (0, 10), "arp": (0, 60), "glide": (0, 5),
-              "tremolo": (0, 1), "tremolo_rate": (0, 30), "ring_mix": (0, 1), "reverb": (0, 1)}
-SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1)}
-SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5}
+              "tremolo": (0, 1), "tremolo_rate": (0, 30), "ring_mix": (0, 1), "reverb": (0, 1),
+              "frame": (0, 1)}
+SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
+                   "frame_rate": (0, 400), "frame_events": (0, 1)}
+SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
+                "frame_rate": 0, "frame_events": 0}
+MIN_FRAME_RATE = 10
+SWITCH_KEYS = {"frame", "frame_events"}                   # 0 tai 1
 SID_KEYS = ("sub", "drive", "ring", "sync", "sync_env", "sync_decay", "arp", "glide")
 SID_DEFAULT = dict(zip(SID_KEYS, (0, 0, 0, 0, 0, .3, 0, 0)))
 EXTRA_KEYS = ("tremolo", "tremolo_rate", "ring_mix", "reverb")
 # kaikulähetys GM-ryhmittäin: bassot kuivempia (ei puuroa), yhtyeet, kuorot ja padit märempiä
 FAMILY_REVERB = {4: .2, 6: .65, 11: .75}
-EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1}
+EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1, "frame": 1}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48)}
 CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit"}
@@ -471,6 +482,10 @@ def parse_value(path, sec, key, raw):
         raise MidiError("%s: [%s] virheellinen %s = %s" % (path, sec, key, raw))
     if not lo <= v <= hi:
         raise MidiError("%s: [%s] %s = %s ei ole välillä %s–%s" % (path, sec, key, raw, lo, hi))
+    if key in SWITCH_KEYS and v not in (0, 1):
+        raise MidiError("%s: [%s] %s = %s: 0 tai 1" % (path, sec, key, raw))
+    if key == "frame_rate" and 0 < v < MIN_FRAME_RATE:
+        raise MidiError("%s: [%s] frame_rate = %s: 0 (ei) tai %d–400" % (path, sec, raw, MIN_FRAME_RATE))
     if key == "sync" and 0 < v < 1:
         raise MidiError("%s: [%s] sync = %s: 0 (ei) tai 1–16" % (path, sec, raw))
     return v
@@ -525,6 +540,8 @@ def read_settings(path):
             song.update(values)
         else:
             sections[sec if sec == "DEFAULT" else section_key(sec)] = values
+    if song["frame_events"] and not song["frame_rate"]:
+        raise MidiError("%s: [song] frame_events tarvitsee ruututilan (frame_rate)" % path)
     return song, sections
 
 
@@ -550,7 +567,20 @@ def convert(path):
     prog, prog_index, current = [], {}, dict(programs)     # soitinvaihtojen soittimet, samat kerran
     out = []
     order = {0x80: 0, 0xB0: 1, 0xE0: 2, 0xC0: 3, 0x90: 4}  # samalla hetkellä: pois ennen päälle
-    for ms, (kind, ch, a, b) in timed:
+    frame_ms = 1000.0 / settings["frame_rate"] if settings["frame_rate"] and settings["frame_events"] else 0
+    framed, note_on_at = {}, {}                             # (kanava, soitin) -> mukana; (kanava, nuotti) -> alku
+    for raw_ms, (kind, ch, a, b) in timed:
+        ms = raw_ms
+        if frame_ms:                                        # frame_events: seuraavaan ruutuun
+            key = (ch, current.get(ch))
+            if key not in framed:
+                framed[key] = make_instrument(ch, current.get(ch), sections)["frame"]
+            if framed[key]:
+                ms = math.ceil(raw_ms / frame_ms - 1e-9) * frame_ms
+                if kind == 0x90:
+                    note_on_at[(ch, a)] = ms
+                elif kind == 0x80 and ms <= note_on_at.get((ch, a), -1):
+                    ms = note_on_at[(ch, a)] + frame_ms     # lyhyt nuotti: ei jää jumiin
         if kind == 0x80:
             out.append((round(ms), order[kind], "MEV_OFF", ch, a, b))
         elif kind == 0x90:
@@ -571,12 +601,12 @@ def convert(path):
     out.sort(key=lambda e: (e[0], e[1]))
     if not any(e[2] == "MEV_ON" for e in out):
         raise MidiError(path + ": kappaleessa ei ole yhtään nuottia")
-    length = max(round(ms) for ms, _ in timed) if timed else 0
+    length = max([round(ms) for ms, _ in timed] + [e[0] for e in out])
     name = os.path.basename(path)
     name = name[:-4] if name.lower().endswith(".mid") else os.path.splitext(name)[0]
     return {"name": name, "events": [(e[0], e[2], e[3], e[4], e[5]) for e in out],
             "length": length, "volume": settings["volume"], "bass": settings["bass"], "insts": insts,
-            "prog": prog, **{k: settings[k] for k in ("reverb", "room", "damping")}}
+            "prog": prog, **{k: settings[k] for k in ("reverb", "room", "damping", "frame_rate")}}
 
 
 def c_ident(name):
@@ -587,12 +617,13 @@ def c_inst(i):
     wave, pw = WAVES[i["wave"]]
     return ("{%s, %.3ff, %.4ff, %.4ff, %.3ff, %.4ff, %.3ff, %.3ff, %.2ff, %.1ff, %d, %.3ff, %.2ff, "
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
-            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff}") % (
+            "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
         i["filter_env"], i["filter_decay"], i["filter_vel"], i["detune"],
-        *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])], *(i[k] for k in EXTRA_KEYS))
+        *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])], *(i[k] for k in EXTRA_KEYS),
+        0 if i.get("frame", 1) else 1)                     # MusicInstrument.frame_off
 
 
 MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3, "MEV_PROGRAM": 4}   # midisidious.h
@@ -651,9 +682,10 @@ def write_c(songs, out, header="music.h"):
             o.write('    {"%s", 0, %d, %d, %.3ff, {\n' % (s["name"], len(s["events"]), s["length"], s["volume"]))
             for i in s["insts"]:
                 o.write("        %s,\n" % c_inst(i))
-            o.write("    }, %.2ff, %s, %d, %.3ff, %.3ff, %.3ff},\n" % (
+            o.write("    }, %.2ff, %s, %d, %.3ff, %.3ff, %.3ff, %.1ff},\n" % (
                 s.get("bass", 0.0), "SONG_PROG_%d" % n if s.get("prog") else "0", len(s.get("prog", [])),
-                s.get("reverb", 0.0), s.get("room", SONG_DEFAULT["room"]), s.get("damping", SONG_DEFAULT["damping"])))
+                s.get("reverb", 0.0), s.get("room", SONG_DEFAULT["room"]), s.get("damping", SONG_DEFAULT["damping"]),
+                s.get("frame_rate", 0)))
         o.write("};\nconst int MUSIC_COUNT = %d;\n" % len(songs))
 
 
