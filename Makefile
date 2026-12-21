@@ -36,7 +36,16 @@ build/mdswav: tools/mdswav.c build/libmidisidious.a $(GEN)/music_data.c
 build/test_mds: tests/test_mds.c $(LIBSRC) $(HDRS) $(GEN)/music_data.c
 	$(CC) $(CFLAGS) -Werror -g tests/test_mds.c $(LIBSRC) $(GEN)/music_data.c -lm -o $@
 
-test: build/test_mds
+REFSRC  := tests/fastmath_ref.c $(LIBSRC) $(GEN)/music_data.c
+
+# sama vertailuääni taulukoilla ja ilman (tests/test_fastmath.py vertaa)
+build/fastmath_ref: $(REFSRC) $(HDRS)
+	$(CC) $(CFLAGS) -Werror $(REFSRC) -lm -o $@
+
+build/fastmath_ref_exact: $(REFSRC) $(HDRS)
+	$(CC) $(CFLAGS) -Werror -DMDS_FAST_MATH=0 $(REFSRC) -lm -o $@
+
+test: build/test_mds build/fastmath_ref build/fastmath_ref_exact
 	./build/test_mds
 	python3 -m unittest discover -s tests -p "test_*.py"
 

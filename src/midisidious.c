@@ -19,6 +19,75 @@ static float rnd(Mds *m)
 }
 static float undenorm(float x) { return fabsf(x) < 1e-15f ? 0.0f : x; }
 
+/* ---- nopea matematiikka (MDS_FAST_MATH) --------------------------------------
+ * sin2pi, tanh_fast ja exp2_fast: taulukko + lineaarinen interpolointi, virhe noin 1e-6.
+ * Vain äänitaajuiseen käyttöön: oskillaattorit, LFO:t, verhot, sävelkorkeus ja suotimen
+ * rajataajuus. EI biquad-kertoimiin (cos(w) on matalilla taajuuksilla niin lähellä ykköstä,
+ * että taulukon virhe rikkoisi suotimen), wavetablejen laskentaan eikä panorointiin: niissä
+ * tarkka libm. Kaikki joka näytteen kutsut kulkevat näiden kautta, jotta "sama kuin" -testit
+ * (memcmp) pitävät; MDS_FAST_MATH=0 on vertailuversio (tests/test_fastmath.py). */
+#define LUT_N 1024
+#define TANH_MAX 6.0f              /* tanh(6) = 1 - 1,2e-5: tästä ylöspäin vakio */
+#define LOG2_FLOOR -9.9657843f     /* log2(ENV_FLOOR): powf(ENV_FLOOR, k) = exp2(LOG2_FLOOR · k) */
+#if MDS_FAST_MATH
+static float lut_sin[LUT_N + 1], lut_tanh[LUT_N + 1], lut_exp2[LUT_N + 1];
+
+static void lut_init(void)        /* sama sisältö joka kerta: toistuva kutsu on vaaraton */
+{
+    for (int i = 0; i <= LUT_N; i++) {
+        double u = (double)i / LUT_N;
+        lut_sin[i] = (float)sin(6.283185307179586 * u);
+        lut_tanh[i] = (float)tanh((double)TANH_MAX * (2.0 * u - 1.0));
+        lut_exp2[i] = (float)exp2(u);
+    }
+}
+
+static float lut_read(const float *t, float u)   /* u = 0..LUT_N */
+{
+    int i = (int)u;
+    if (i >= LUT_N) i = LUT_N - 1;
+    return t[i] + (t[i + 1] - t[i]) * (u - (float)i);
+}
+#endif
+
+/* sin(2π p), p kierroksina (mikä tahansa arvo) */
+static float sin2pi(float p)
+{
+#if MDS_FAST_MATH
+    p -= (float)(int32_t)p;
+    if (p < 0.0f) p += 1.0f;
+    return lut_read(lut_sin, p * (float)LUT_N);
+#else
+    return sinf(6.28318531f * p);
+#endif
+}
+
+static float tanh_fast(float x)
+{
+#if MDS_FAST_MATH
+    if (x >= TANH_MAX) return lut_tanh[LUT_N];
+    if (x <= -TANH_MAX) return lut_tanh[0];
+    return lut_read(lut_tanh, (x + TANH_MAX) * ((float)LUT_N / (2.0f * TANH_MAX)));
+#else
+    return tanhf(x);
+#endif
+}
+
+static float exp2_fast(float x)
+{
+#if MDS_FAST_MATH
+    if (x < -126.0f) return 0.0f;
+    if (x > 127.0f) x = 127.0f;
+    int32_t i = (int32_t)x;
+    if ((float)i > x) i--;                       /* floor ilman kirjastokutsua */
+    union { uint32_t u; float f; } e;
+    e.u = (uint32_t)(i + 127) << 23;             /* 2^i suoraan eksponenttikenttään */
+    return lut_read(lut_exp2, (x - (float)i) * (float)LUT_N) * e.f;
+#else
+    return exp2f(x);
+#endif
+}
+
 static void biquad_set(MdsBiquad *b, int type, float f, float q, int rate)
 {
     if (f < 10.0f) f = 10.0f;
@@ -67,7 +136,7 @@ static float blep(float t, float dt)          /* PolyBLEP: vähemmän laskostumi
 static float note_hz(int n) { return 440.0f * powf(2.0f, (float)(n - 69) / 12.0f); }
 
 /* ---- äänet ---------------------------------------------------------------- */
-static float perc_level(const MdsVoice *v, float t);
+static float perc_level(MdsVoice *v, float t);
 
 static MdsVoice *alloc_voice(Mds *m)
 {
@@ -100,7 +169,7 @@ static float exp_coef(float sec, int rate)
     return sec > 0.0f ? expf(logf(ENV_FLOOR) / (sec * (float)rate)) : 0.0f;
 }
 
-static float perc_level(const MdsVoice *v, float t)   /* isku: lineaarisesti ylös, eksponentiaalisesti alas */
+static float perc_level(MdsVoice *v, float t)   /* isku: lineaarisesti ylös, eksponentiaalisesti alas */
 {
     if (t < v->attack) {                       /* uudelleenlyönti nousee soivasta tasosta (ei hyppyä) */
         float lo = v->p0 > .0001f ? v->p0 : .0001f;
@@ -108,7 +177,11 @@ static float perc_level(const MdsVoice *v, float t)   /* isku: lineaarisesti yl�
     }
     float k = (t - v->attack) / v->decay;
     if (k >= 1.0f || v->peak <= 0.0f) return 0.0f;       /* mykistetty: ei 0 · ∞ = NaN */
-    return v->peak * powf(.0001f / v->peak, k);
+    if (v->pk_key != v->peak) {               /* log2 vain, kun huippu muuttuu (uudelleenlyönti) */
+        v->pk_key = v->peak;
+        v->pk_l2 = log2f(.0001f / v->peak);
+    }
+    return v->peak * exp2_fast(v->pk_l2 * k);  /* = peak · (0,0001 / peak)^k */
 }
 
 static float env_step(MdsVoice *v, float t, int rate)
@@ -128,7 +201,7 @@ static float env_step(MdsVoice *v, float t, int rate)
 static float osc(int wave, float p, float dt, float pw)
 {
     switch (wave) {
-    case W_SINE: return sinf(2.0f * PI * p);
+    case W_SINE: return sin2pi(p);
     case W_TRI:  return 1.0f - 4.0f * fabsf(p - .5f);
     case W_SQUARE: {                           /* pulssi: nouseva reuna 0:ssa, laskeva pw:ssä */
         float p2 = p + 1.0f - pw;
@@ -141,15 +214,16 @@ static float osc(int wave, float p, float dt, float pw)
 
 static float advance(float ph, float dt)
 {
-    ph += dt;
-    return ph - floorf(ph);
+    ph += dt;                                  /* yleensä 0 <= dt < 1: yksi vähennys riittää */
+    if (ph >= 1.0f) { ph -= 1.0f; if (ph >= 1.0f) ph -= floorf(ph); }
+    else if (ph < 0.0f) ph -= floorf(ph);
+    return ph;
 }
 
 /* vibrato -1..1: nousee nollasta täyteen ajassa vib_delay (neliöllisesti: viive + nousu) */
 static float vib_lfo(const MdsVoice *v, float t)
 {
-    float s = v->lfo_ph != 0.0f ? sinf(2.0f * PI * (v->lfo_rate * t + v->lfo_ph))
-                                : sinf(2.0f * PI * v->lfo_rate * t);   /* ilman vaihetta kuten ennen */
+    float s = sin2pi(v->lfo_rate * t + v->lfo_ph);
     if (v->vib_delay > 0.0f && t < v->vib_delay) { float r = t / v->vib_delay; s *= r * r; }
     return s;
 }
@@ -158,7 +232,7 @@ static float vib_lfo(const MdsVoice *v, float t)
 static void mod_update(Mds *m, MdsVoice *v, float t)
 {
     float u = v->mod_rate * t + v->mod_ph;
-    if (v->mod_shape == 0) { v->mod_val = sinf(2.0f * PI * u); return; }
+    if (v->mod_shape == 0) { v->mod_val = sin2pi(u); return; }
     int32_t k = (int32_t)u;
     if (k != v->mod_k) {
         v->mod_k = k;
@@ -174,10 +248,10 @@ static void filter_update(Mds *m, MdsVoice *v, float t)
     static const uint8_t TYPE[] = { F_NONE, F_LOW, F_HIGH, F_BAND };
     float fc = v->fc_base;
     if (v->fc_env != 0.0f && v->fc_dec > 0.0f && t < v->fc_dec)
-        fc *= exp2f(v->fc_env * powf(ENV_FLOOR, t / v->fc_dec));
-    if (v->fc_expr > 0.0f) fc *= exp2f(v->fc_expr * (m->expr[v->ch] - 1.0f));   /* ilmaisu kirkastaa */
-    if (v->vib_tone > 0.0f && v->lfo_depth > 0.0f) fc *= exp2f(v->vib_tone * vib_lfo(v, t));
-    if (v->mod_flt != 0.0f) fc *= exp2f(v->mod_flt * v->mod_val);   /* hidas LFO avaa ja sulkee */
+        fc *= exp2_fast(v->fc_env * exp2_fast(LOG2_FLOOR * t / v->fc_dec));
+    if (v->fc_expr > 0.0f) fc *= exp2_fast(v->fc_expr * (m->expr[v->ch] - 1.0f));   /* ilmaisu kirkastaa */
+    if (v->vib_tone > 0.0f && v->lfo_depth > 0.0f) fc *= exp2_fast(v->vib_tone * vib_lfo(v, t));
+    if (v->mod_flt != 0.0f) fc *= exp2_fast(v->mod_flt * v->mod_val);   /* hidas LFO avaa ja sulkee */
     biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
@@ -192,7 +266,7 @@ static void drift_update(Mds *m, MdsVoice *v, float t)
         v->dr_b = v->dr_cents * (2.0f * rnd(m) - 1.0f);
     }
     u -= (float)k;
-    v->dr_mul = exp2f((v->dr_a + (v->dr_b - v->dr_a) * u * u * (3.0f - 2.0f * u)) / 1200.0f);
+    v->dr_mul = exp2_fast((v->dr_a + (v->dr_b - v->dr_a) * u * u * (3.0f - 2.0f * u)) / 1200.0f);
 }
 
 /* FM-indeksi: perusindeksi + verho, rajattuna Carsonin säännöllä (ei sivuääniä Nyquistin yli) */
@@ -200,7 +274,7 @@ static void fm_update(MdsVoice *v, float t)
 {
     float i = v->fm_base;
     if (v->fm_envi != 0.0f && v->fm_dec > 0.0f && t < v->fm_dec)
-        i += v->fm_envi * powf(ENV_FLOOR, t / v->fm_dec);
+        i += v->fm_envi * exp2_fast(LOG2_FLOOR * t / v->fm_dec);
     v->fm_i = i < 0.0f ? 0.0f : i > v->fm_imax ? v->fm_imax : i;
 }
 
@@ -313,7 +387,7 @@ static void wt_update(MdsVoice *v, float f, float t)
     if (l > MDS_WT_LEVELS - 2) { l = MDS_WT_LEVELS - 2; u = (float)l + 1.0f; }
     v->wt_lf = u - (float)l;
     float mo = v->wt_morph;
-    if (v->wt_menv != 0.0f && v->wt_mdec > 0.0f && t < v->wt_mdec) mo += v->wt_menv * powf(ENV_FLOOR, t / v->wt_mdec);
+    if (v->wt_menv != 0.0f && v->wt_mdec > 0.0f && t < v->wt_mdec) mo += v->wt_menv * exp2_fast(LOG2_FLOOR * t / v->wt_mdec);
     if (v->mod_morph != 0.0f) mo += v->mod_morph * v->mod_val;
     mo = mo < 0.0f ? 0.0f : mo > 1.0f ? 1.0f : mo;
     int a = v->wt1, b = v->wt2;
@@ -381,14 +455,14 @@ static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw
 
 static float voice_sample(Mds *m, MdsVoice *v)
 {
-    float t = (float)v->n / (float)m->rate, x;
+    float t = (float)v->n * m->inv_rate, x;
     float mt = v->framed ? v->tq : t;          /* modulaatioiden aika: ruututilassa porrastettu */
     if (v->framed ? v->fedge : v->n % FILTER_STEP == 0) {   /* hitaat muutokset: sync, suodatin */
         v->fedge = 0;
         if (v->sync > 0.0f) {
             v->sync_r = v->sync;
             if (v->sync_env != 0.0f && v->sync_dec > 0.0f && mt < v->sync_dec)
-                v->sync_r *= exp2f(v->sync_env * powf(ENV_FLOOR, mt / v->sync_dec));
+                v->sync_r *= exp2_fast(v->sync_env * exp2_fast(LOG2_FLOOR * mt / v->sync_dec));
             if (v->sync_r < 1.0f) v->sync_r = 1.0f;
         }
         if (v->mod_rate > 0.0f) mod_update(m, v, mt);
@@ -403,13 +477,18 @@ static float voice_sample(Mds *m, MdsVoice *v)
     if (v->dr_cents > 0.0f) f *= v->dr_mul;     /* vireen vaellus */
     if (v->scoop_oct != 0.0f && mt < v->scoop_t) {   /* jousen isku: alakanttiin, nousee paikalleen */
         float r = 1.0f - mt / v->scoop_t;
-        f *= exp2f(v->scoop_oct * r * r);
+        f *= exp2_fast(v->scoop_oct * r * r);
     }
     if (v->wave == W_NOISE) {
         x = rnd(m) * 2.0f - 1.0f;
     } else {
-        if (v->perc && v->f1 > 0.0f)           /* rummun pudottava sävel */
-            f = v->f0 * powf(v->f1 / v->f0, mt < v->fdur ? mt / v->fdur : 1.0f);
+        if (v->perc && v->f1 > 0.0f) {         /* rummun pudottava sävel: f0 · (f1 / f0)^(t / kesto) */
+            if (v->sw_f0 != v->f0 || v->sw_f1 != v->f1) {   /* log2 vain, kun sävelet muuttuvat */
+                v->sw_f0 = v->f0; v->sw_f1 = v->f1;
+                v->sw_l2 = log2f(v->f1 / v->f0);
+            }
+            f = v->f0 * exp2_fast(v->sw_l2 * (mt < v->fdur ? mt / v->fdur : 1.0f));
+        }
         if (v->lfo_depth > 0.0f) f += v->lfo_depth * vib_lfo(v, mt);
         float pw = v->pw > 0.0f ? v->pw : .5f;
         if (v->wave == W_SQUARE && v->pwm > 0.0f) {   /* kolmio-LFO: hidas edestakainen pyyhkäisy */
@@ -421,32 +500,32 @@ static float voice_sample(Mds *m, MdsVoice *v)
         }
         float off = 0.0f;
         if (v->fm) {                           /* FM: modulaattori siirtää kantajan vaihetta */
-            float y = sinf(2.0f * PI * v->pfm + v->fm_fb * (v->fm_y1 + v->fm_y2) * .5f);
+            float y = sin2pi(v->pfm + v->fm_fb * (v->fm_y1 + v->fm_y2) * (.5f / (2.0f * PI)));
             v->fm_y2 = v->fm_y1;
             v->fm_y1 = y;
-            v->pfm = advance(v->pfm, f * v->fm_ratio / (float)m->rate);
+            v->pfm = advance(v->pfm, f * v->fm_ratio * m->inv_rate);
             off = v->fm_i * y * (1.0f / (2.0f * PI));
         }
         if (v->det > 1.0f) {                   /* detune: kaksi oskillaattoria ±detune/2, sama teho */
-            float dt1 = f / v->det / (float)m->rate, dt2 = f * v->det / (float)m->rate;
+            float dt1 = f / v->det * m->inv_rate, dt2 = f * v->det * m->inv_rate;
             x = (osc_run(v, &v->ph, &v->pm, dt1, pw, off) + osc_run(v, &v->ph2, &v->pm2, dt2, pw, off)) * .70711f;
         } else {
-            x = osc_run(v, &v->ph, &v->pm, f / (float)m->rate, pw, off);
+            x = osc_run(v, &v->ph, &v->pm, f * m->inv_rate, pw, off);
         }
     }
     if (v->ring > 0.0f) {                      /* rengasmodulaatio: kerrotaan kanttiaallolla */
-        float dr = f * v->ring / (float)m->rate;
+        float dr = f * v->ring * m->inv_rate;
         x *= 1.0f - v->ring_mix + v->ring_mix * osc(W_SQUARE, v->pr, dr, .5f);
         v->pr = advance(v->pr, dr);
     }
     if (v->sub > 0.0f) {                       /* sini oktaavia alempana */
-        x += v->sub * sinf(2.0f * PI * v->psub);
-        v->psub = advance(v->psub, f * .5f / (float)m->rate);
+        x += v->sub * sin2pi(v->psub);
+        v->psub = advance(v->psub, f * .5f * m->inv_rate);
     }
     if (v->noise > 0.0f) x += v->noise * (2.0f * rnd(m) - 1.0f);   /* kohinakerros (rms kuin aalto) */
-    if (v->drive > 0.0f) x = tanhf(v->drive * x) * v->dnorm;
+    if (v->drive > 0.0f) x = tanh_fast(v->drive * x) * v->dnorm;
     if (v->filtered) x = biquad_run(&v->flt, x);
-    if (v->trem > 0.0f) x *= 1.0f - v->trem * (.5f + .5f * sinf(2.0f * PI * v->trem_rate * mt));
+    if (v->trem > 0.0f) x *= 1.0f - v->trem * (.5f + .5f * sin2pi(v->trem_rate * mt));
     return x * env_step(v, t, m->rate);
 }
 
@@ -767,7 +846,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     }
     m->last_f[ch] = v->fbase;
     v->sub = in->sub;
-    if (in->drive > 0.0f) { v->drive = 1.0f + 9.0f * in->drive; v->dnorm = 1.0f / tanhf(v->drive); }
+    if (in->drive > 0.0f) { v->drive = 1.0f + 9.0f * in->drive; v->dnorm = 1.0f / tanh_fast(v->drive); }
     v->ring = in->ring;
     v->ring_mix = in->ring_mix;
     v->trem = in->tremolo;
@@ -982,6 +1061,10 @@ void mds_init(Mds *m, int rate, uint32_t seed)
 {
     memset(m, 0, sizeof *m);
     m->rate = rate < 8000 ? 8000 : rate;
+    m->inv_rate = 1.0f / (float)m->rate;
+#if MDS_FAST_MATH
+    lut_init();
+#endif
 #if MDS_WAVETABLE
     wt_build(m->rate);
 #endif
@@ -1092,18 +1175,18 @@ void mds_sample(Mds *m, float *l, float *r)
                     long step = lrintf(m->song->frame_rate / v->arp_rate);
                     slot = (int)((v->frames / (uint32_t)(step < 1 ? 1 : step)) % m->arp_n[v->ch]);
                 } else {
-                    slot = (int)((float)v->n / (float)m->rate * v->arp_rate) % m->arp_n[v->ch];
+                    slot = (int)((float)v->n * m->inv_rate * v->arp_rate) % m->arp_n[v->ch];
                 }
                 int nt = m->arp_note[v->ch][slot];
                 if (nt != v->arp_note) { v->arp_note = (uint8_t)nt; v->fbase = note_hz(nt + v->transpose); }
             }
             v->f0 = v->fbase * m->bend[v->ch];
             if (v->glide > 0.0f) {
-                float tg = v->framed ? v->tq : (float)v->n / (float)m->rate;
-                if (tg < v->glide) v->f0 *= exp2f(v->gl_oct * (1.0f - tg / v->glide));
+                float tg = v->framed ? v->tq : (float)v->n * m->inv_rate;
+                if (tg < v->glide) v->f0 *= exp2_fast(v->gl_oct * (1.0f - tg / v->glide));
                 else v->glide = 0.0f;
             }
-            float t = (float)v->n / (float)m->rate;
+            float t = (float)v->n * m->inv_rate;
             if (v->gate && v->sustain <= 0.0f && t >= v->attack + v->decay) { v->active = 0; continue; }
             if (!v->gate && (float)(v->n - v->rel_n) >= v->release * (float)m->rate) { v->active = 0; continue; }
         }
