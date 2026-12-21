@@ -1,0 +1,11 @@
+[package]
+name = "midisidious"
+version = "0.1.0"
+edition = "2024"
+description = "midisidious in Rust: MIDI songs with chiptune voices (a port of the C version in this repository)"
+license = "MIT"
+
+[dependencies]
+
+[profile.test]
+opt-level = 2
