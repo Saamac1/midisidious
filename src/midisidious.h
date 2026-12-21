@@ -32,9 +32,10 @@
 #endif
 #define MDS_REVERB_MAX_RATE 48000  /* kaikupuskurit mitoitettu tähän; suuremmalla taajuudella tila pienenee */
 #ifndef MDS_WAVETABLE
-#define MDS_WAVETABLE 1            /* wavetable-aallot (noin 160 kt staattisina, jaettu); 0 = saha */
+#define MDS_WAVETABLE 1            /* wavetable-aallot (noin 280 kt staattisina, jaettu); 0 = saha */
 #endif
-#define MDS_WT_TABLES 10           /* vokaalit a e i o u, urut: principal, flute, plenum, drawbar, reed */
+#define MDS_WT_TABLES 34           /* vokaalit a e i o u, urut: principal, flute, plenum, drawbar, reed;
+                                      PPG-sarjat (6 aaltoa): digi, metal, glass, pulse */
 #define MDS_WT_LEVELS 16           /* puolen oktaavin välein kaistarajatut tasot (A0:sta ylöspäin) */
 #define MDS_WT_N 256               /* näytettä jaksossa */
 #define MDS_RV_SIZE 27800          /* Freeverb: 2 × (8 kampaa + 4 all-passia) 48 kHz:llä */
@@ -95,6 +96,13 @@ typedef struct {
     uint8_t table, table2;     /* MUS_TABLE: aalto ja toinen aalto, johon liu'utaan (0..MDS_WT_TABLES-1) */
     float   morph;             /* 0..1: sekoitus table -> table2 */
     float   morph_env, morph_decay;   /* -1..1: lisäsekoitus nuotin alussa, vaimenee ajassa (s) */
+    uint8_t sweep;             /* 1: morph kulkee kaikkien aaltojen table..table2 kautta (PPG-sarja) */
+    float   mod_rate;          /* Hz: hidas modulaatio-LFO (0 = pois) */
+    uint8_t mod_shape;         /* 0 sini, 1 sujuva satunnainen */
+    float   morph_lfo, filter_lfo;   /* LFO:n syvyys: sekoitukseen (-1..1), rajataajuuteen (oktaaveja) */
+    uint8_t unison;            /* 1..7 ääntä nuottia kohden */
+    float   unison_detune, unison_width;   /* senttejä reunimmaisten välillä ±, stereoleveys 0..1 */
+    float   noise;             /* 0..1: kohinaa ennen suodatinta (tuuli, suhina) */
 } MusicInstrument;
 
 typedef struct {
@@ -156,8 +164,14 @@ typedef struct {
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
     float    p0;                             /* rummun uudelleenlyönti: taso, josta nousu alkaa */
-    const float *wta, *wtb, *wtc, *wtd;      /* wavetable: aalto 1 tasot l, l+1; aalto 2 tasot l, l+1 */
+    const int16_t *wta, *wtb, *wtc, *wtd;    /* wavetable: aalto 1 tasot l, l+1; aalto 2 tasot l, l+1 */
+    float    wga, wgb, wgc, wgd;             /* ja niiden kertoimet */
     float    wt_lf, wt_m;                    /* tasojen välinen ja aaltojen välinen sekoitus */
+    uint8_t  wt_sweep;                       /* sekoitus kulkee aaltojen wt1..wt2 kautta */
+    float    mod_rate, mod_ph, mod_a, mod_b, mod_val, mod_morph, mod_flt;   /* hidas LFO */
+    uint8_t  mod_shape;
+    int32_t  mod_k;                          /* satunnaisen LFO:n jakso */
+    float    noise;                          /* kohinakerros */
     float    wt_morph, wt_menv, wt_mdec;     /* sekoituksen perusarvo, alun lisä ja sen kesto */
     uint8_t  wt1, wt2;                       /* aaltojen numerot */
     uint8_t  retired;                        /* saman nuotin uusinta: häivytetään, ei enää nuotin omistaja */

@@ -64,6 +64,7 @@ MIDIn vierestä, `KAPPALE.mid.himmeli.cfg`):
     tools/render.py kappale.mid -o ulos.mp3 --cfg oma.cfg --level 0.08
     tools/render.py kappale.mid --reverb 0.3 --room 0.8 --mp3   # kaiku; muut asetukset säilyvät
     tools/render.py kappale.mid --frame-rate 50 --frame-events  # C64-tyylinen ruututila
+    tools/render.py kappale.mid --bank scifi     # äänipankki (tools/banks/scifi.cfg)
     make renderoi MIDI=kappale.mid ULOS=ulos.mp3
 
 Tarvitaan C99-kääntäjä ja Python 3 (vain vakiokirjasto).
@@ -119,7 +120,7 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
   hiljaisella PWM:llä ja ilmaisulla; vaskipuhaltimet (trumpetti, pasuuna, tuuba,
   käyrätorvi) sahalla, loivalla resonanssilla ja maltillisella "bwaap"-iskulla,
   sordinotrumpetti leveällä pulssilla
-- wavetable: urut (vetoaisa-, perkussio-, rock- ja kirkkourut, harmoni) rekisterien
+- wavetable (34 aaltoa, 16-bittisinä noin 280 kt, `-DMDS_WAVETABLE=0` pois): urut (vetoaisa-, perkussio-, rock- ja kirkkourut, harmoni) rekisterien
   osasävelistä, kuoro (aa, oo, syntikkaääni, voice-lead) vokaalien formanteista;
   laulajat eri vireessä ja paikoissa
 - SID + FM -hybridit (`GM_HYBRID`): runko SID-aallolla, FM moduloi sen vaihetta.
@@ -144,9 +145,33 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
   näppäiltyinä tai lyötyinä, vaikka GM laskee ne jousiin
 - särökitarat saturaatiolla, cembalo ja clavinet kapealla pulssilla
 
-Pankinvalintaa (CC 0/32) ei käytetä: GM-numeron variaatio soi GM-soittimena,
+MIDIn pankinvalintaa (CC 0/32) ei käytetä (äänipankki valitaan asetuksissa, ks. alla): GM-numeron variaatio soi GM-soittimena,
 ja sen voi korjata osiolla `[program P]`. Kanava 10 on rummut; sen soitin valitsee
 setin (49 = orkesterisetti, muut = vakiosetti).
+
+### Äänipankit
+
+GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` koko kappaleelle,
+`[N] bank = scifi` yhdelle kanavalle tai `render.py --bank scifi`. Pankki on samaa
+INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFAULT]` ja
+`[program P]`. Pankin `[DEFAULT]` on sen soittimien yhteinen pohja: soitin, jota pankissa ei
+ole, soi GM-soittimena. Kappaleen omat asetukset voittavat pankin. Rumpukanavalla ei ole pankkia.
+
+Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen osiot (alla).
+
+**scifi** (`tools/banks/scifi.cfg`): Waldorf/PPG-tyyliset dronet, tasot GM:n mukaiset:
+
+- padit 89–96 dronet: wavetable-sarjat vaeltavat hitaalla tai satunnaisella LFO:lla,
+  unison 3–5 ääntä levällään, osassa tuulta (kohinakerros); aamunkoi (digi), lämmin kenttä
+  (lasi), PPG-poly (pulssi), avaruuskuoro (vokaalit), kuitujouset, metallidrone, halo, PPG-pyyhkäisy
+- efektit 97–104: kidesade, elokuvadrone, kristalli (FM-kello), ilmakehä, säteily (sync),
+  muukalaiset (rengasmodulaatio), kaiut, telemetria (epäharmoninen FM, suodatin hyppii)
+- leadit 81, 82, 85, 86: pulssilead, sync-pyyhkäisy, metallilead, vokooderi
+- orkesteri avaruudessa: lasipiano (1), metalliurut (20), sub-dronebassot (39–40),
+  tummat jousidronet (41–45, 49–50), pisarat ja lasiharppu (46–47), avaruuskuoro (53),
+  syntikkavaski (57–61), lasipuhaltimet (69–73)
+
+### Asetustiedosto
 
 MIDI-tiedoston viereen voi kirjoittaa INI-tiedoston, joka korvaa oletukset.
 Osiot pienimmästä tärkeimpään (myöhempi voittaa):
@@ -157,7 +182,7 @@ Osiot pienimmästä tärkeimpään (myöhempi voittaa):
 | `[program P]` | GM-soitinta P (1–128, esim. 49 = String Ensemble 1) kaikilla kanavilla paitsi 10 |
 | `[N]` | kanavaa N (1–16), kaikkia sen soittimia |
 | `[N program P]` | kanavaa N soittimella P |
-| `[song]` | koko kappaletta (`volume`, `bass`, `reverb`, `room`, `damping`, `frame_rate`, `frame_events`) |
+| `[song]` | koko kappaletta (`volume`, `bass`, `reverb`, `room`, `damping`, `frame_rate`, `frame_events`, `bank`) |
 
 ```ini
 [song]
@@ -267,6 +292,13 @@ kit = orchestra
 | `wave = table`, `table` | wavetable-aalto: vokaalit `a`, `e`, `i`, `o`, `u` (formantit hertseinä: pysyvät paikallaan sävelen vaihtuessa), urkurekisterit `principal` (8'), `flute` (gedackt), `plenum` (8'–1'), `drawbar` (8' 4' 2⅔' 2' 1⅓' 1'), `reed` (trompette). Kaistarajattu puolen oktaavin tasoin, ei laskostu |
 | `table2`, `morph` | toinen aalto (oletus sama) ja sekoitus 0–1 aallosta toiseen |
 | `morph_env`, `morph_decay` | -1–1 lisäsekoitusta nuotin alussa, vaimenee ajassa 0–10 s (-60 dB, oletus 0,5): esim. perkussiourkujen isku tai u → a |
+| `table = SARJA` | PPG-sarja: `vocal` (a e i o u), `digi` (osasävelkaista nousee pohjasta ylös), `metal` (harvat korkeat osasävelet kirkastuvat), `glass` (parittomat, kirkastuvat), `pulse` (pulssi 50 % → 5 %). `morph` 0–1 kulkee sarjan kuuden aallon kautta. Sarjan aallot myös erikseen: `digi1`…`digi6` jne. |
+| `sweep` | 0 tai 1: `morph` kulkee kaikkien aaltojen `table`…`table2` kautta (oma sarja, esim. `table = o`, `table2 = digi3`); sarjan nimellä aina 1 |
+| `mod_rate`, `mod_shape` | hidas modulaatio-LFO: 0–20 Hz (0 = pois), `sine` tai `random` (sujuva satunnainen: uusi piste joka jaksolla). Vaihe nuoteittain, joten sointujen sävelet liikkuvat eri tahdissa |
+| `morph_lfo` | -1–1: LFO liikuttaa wavetable-sekoitusta (drone vaeltaa sarjassa) |
+| `filter_lfo` | -4–4 oktaavia: LFO avaa ja sulkee suodatinta (tarvitsee `filter`in) |
+| `unison`, `unison_detune`, `unison_width` | 1–7 ääntä nuottia kohden, vireet tasaisesti ±`unison_detune`/2 senttiä (0–100), stereoleveys 0–1; teho ennallaan. Jokainen ääni vie äänipaikan (40) |
+| `noise` | 0–1: kohinaa ennen suodatinta (tuuli, suhina, puhallus); 1 ≈ aallon tasoinen |
 | `drift` | senttejä (0–50): vire vaeltaa hitaasti ja satunnaisesti (0,6–1,4 Hz) nuoteittain, kuten jousiryhmän soittajien vireet |
 | `spread` | 0–1: jokainen nuotti saa satunnaisen stereosijainnin panoroinnin ±spread ympäriltä: ryhmä levittyy |
 | `scoop`, `scoop_time` | senttejä (0–100): sävel alkaa alakanttiin ja nousee paikalleen ajassa `scoop_time` (0–1 s, oletus 0,05) |

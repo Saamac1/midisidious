@@ -108,7 +108,13 @@ WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": 
          "fm": (3, .5), "table": (6, .5)}                  # fm = sini kantajana (FM:n määrä fm_index)
 WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS", "MUS_TABLE"]
 # wave = table: aallot (midisidious.c, wt_harm) – vokaalit ja urkurekisterit
-TABLES = ["a", "e", "i", "o", "u", "principal", "flute", "plenum", "drawbar", "reed"]
+TABLES = (["a", "e", "i", "o", "u", "principal", "flute", "plenum", "drawbar", "reed"] +
+          ["%s%d" % (s, n) for s in ("digi", "metal", "glass", "pulse") for n in range(1, 7)])
+# PPG-sarjat: table = NIMI kulkee morphilla sarjan aaltojen kautta (table..table2, sweep = 1)
+SERIES = {"vocal": ("a", "u"), "digi": ("digi1", "digi6"), "metal": ("metal1", "metal6"),
+          "glass": ("glass1", "glass6"), "pulse": ("pulse1", "pulse6")}
+MOD_SHAPES = ["sine", "random"]
+BANK_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "banks")
 FILTER_C = ["MUS_FILTER_NONE", "MUS_FILTER_LOW", "MUS_FILTER_HIGH", "MUS_FILTER_BAND"]
 FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release": (0, 10),
               "volume": (0, 4), "pan": (-1, 1), "vibrato": (0, 200), "vibrato_rate": (0, 30),
@@ -122,13 +128,14 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "filter_expr": (0, 4), "vel_attack": (0, 4), "vibrato_delay": (0, 5), "vibrato_var": (0, 1),
               "vibrato_tone": (0, 4), "scoop": (0, 100), "scoop_time": (0, 1),
               "drift": (0, 50), "spread": (0, 1), "morph": (0, 1), "morph_env": (-1, 1),
-              "morph_decay": (0, 10)}
+              "morph_decay": (0, 10), "sweep": (0, 1), "mod_rate": (0, 20), "morph_lfo": (-1, 1),
+              "filter_lfo": (-4, 4), "unison_detune": (0, 100), "unison_width": (0, 1), "noise": (0, 1)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
-                "frame_rate": 0, "frame_events": 0}
+                "frame_rate": 0, "frame_events": 0, "bank": None}
 MIN_FRAME_RATE = 10
-SWITCH_KEYS = {"frame", "frame_events"}                   # 0 tai 1
+SWITCH_KEYS = {"frame", "frame_events", "sweep"}                   # 0 tai 1
 SID_KEYS = ("sub", "drive", "ring", "sync", "sync_env", "sync_decay", "arp", "glide")
 SID_DEFAULT = dict(zip(SID_KEYS, (0, 0, 0, 0, 0, .3, 0, 0)))
 EXTRA_KEYS = ("tremolo", "tremolo_rate", "ring_mix", "reverb")
@@ -142,14 +149,17 @@ BOW_KEYS = ("filter_expr", "vel_attack", "vibrato_delay", "vibrato_var", "vibrat
 BOW_DEFAULT = {**dict.fromkeys(BOW_KEYS, 0), "scoop_time": .05}
 WT_KEYS = ("morph", "morph_env", "morph_decay")
 WT_DEFAULT = {"table": "a", "table2": "none", "morph": 0, "morph_env": 0, "morph_decay": .5}
+# dronet: hidas LFO, unison, kohinakerros (oletukset pois)
+PPG_DEFAULT = {"sweep": 0, "mod_rate": 0, "mod_shape": "sine", "morph_lfo": 0, "filter_lfo": 0,
+               "unison": 1, "unison_detune": 0, "unison_width": 0, "noise": 0}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
-INT_KEYS = {"transpose": (-48, 48)}
-CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2"}
+INT_KEYS = {"transpose": (-48, 48), "unison": (1, 7)}
+CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2", "mod_shape", "bank"}
 KITS = ["standard", "orchestra"]                           # MUS_KIT_* järjestyksessä
 KIT_C = ["MUS_KIT_STANDARD", "MUS_KIT_ORCHESTRA"]
 ORCHESTRA_KIT = 48                                         # GS: rumpukanavan soitin 48 (1-pohjaisesti 49)
 MAX_PROG = 256
-SONG_KEYS = set(SONG_FLOAT_KEYS)
+SONG_KEYS = set(SONG_FLOAT_KEYS) | {"bank"}
 KEEP_CC = {7, 10, 11, 64, 91, 120, 121, 123}
 
 # GM-soittimet (0–127) SID-tyyliin: poikkeukset ryhmän oletuksiin (GM_FAMILY, GM_TONE). Kellot ja
@@ -445,7 +455,7 @@ def default_instrument(program, ch):
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
                 "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT,
-                "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT}
+                "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
@@ -454,7 +464,7 @@ def default_instrument(program, ch):
             **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8])),
             **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
             "kit": "standard", **EXTRA_DEFAULT, "reverb": FAMILY_REVERB.get((program or 0) // 8, .5),
-            **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
+            **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -574,8 +584,17 @@ def parse_value(path, sec, key, raw):
         if raw not in KITS:
             raise MidiError("%s: [%s] tuntematon kit = %s (on: %s)" % (path, sec, raw, ", ".join(KITS)))
         return raw
+    if key == "bank":
+        names = banks()
+        if raw not in names:
+            raise MidiError("%s: [%s] tuntematon bank = %s (on: %s)" % (path, sec, raw, ", ".join(names) or "-"))
+        return raw
+    if key == "mod_shape":
+        if raw not in MOD_SHAPES:
+            raise MidiError("%s: [%s] tuntematon mod_shape = %s (on: %s)" % (path, sec, raw, ", ".join(MOD_SHAPES)))
+        return raw
     if key in ("table", "table2"):
-        names = TABLES + (["none"] if key == "table2" else [])
+        names = TABLES + (list(SERIES) if key == "table" else ["none"])
         if raw not in names:
             raise MidiError("%s: [%s] tuntematon %s = %s (on: %s)" % (path, sec, key, raw, ", ".join(names)))
         return raw
@@ -616,7 +635,26 @@ def section_key(sec):
     return ch, prog
 
 
-def read_settings(path):
+def banks():
+    """Saatavilla olevat äänipankit (tools/banks/NIMI.cfg)."""
+    if not os.path.isdir(BANK_DIR):
+        return []
+    return sorted(f[:-4] for f in os.listdir(BANK_DIR) if f.endswith(".cfg"))
+
+
+_BANKS = {}
+
+
+def read_bank(name):
+    """Äänipankin osiot {"DEFAULT" | (None, program): {avain: arvo}}: vain [DEFAULT] ja [program P]."""
+    if name not in _BANKS:
+        path = os.path.join(BANK_DIR, name + ".cfg")
+        _, sections = read_settings(path, bank=True)
+        _BANKS[name] = sections
+    return _BANKS[name]
+
+
+def read_settings(path, bank=False):
     """Lukee asetustiedoston: (kappaleen asetukset, {osio: {avain: arvo}})."""
     song = dict(SONG_DEFAULT)
     sections = {}
@@ -631,6 +669,8 @@ def read_settings(path):
     except configparser.Error as e:
         raise MidiError("%s: %s" % (path, str(e).splitlines()[0]))
     for sec in cp.sections():
+        if bank and not (sec == "DEFAULT" or (section_key(sec) and section_key(sec)[0] is None)):
+            raise MidiError("%s: pankissa vain [DEFAULT] ja [program P], ei [%s]" % (path, sec))
         if sec == "song":
             allowed = SONG_KEYS
         elif sec == "DEFAULT":
@@ -641,6 +681,10 @@ def read_settings(path):
             raise MidiError("%s: tuntematon osio [%s] (kanavat 1–16, program 1–128, "
                             "KANAVA program P, DEFAULT tai song)" % (path, sec))
         for key in cp[sec]:
+            if bank and key == "bank":
+                raise MidiError("%s: [%s] pankki ei voi valita pankkia" % (path, sec))
+            if key == "bank" and sec not in ("song", "DEFAULT") and section_key(sec)[1] is not None:
+                raise MidiError("%s: [%s] bank valitaan [song]-, [DEFAULT]- tai [N]-osiossa" % (path, sec))
             if key not in allowed:
                 raise MidiError("%s: [%s] tuntematon asetus %s" % (path, sec, key))
         values = {key: parse_value(path, sec, key, raw) for key, raw in cp[sec].items()}
@@ -653,13 +697,22 @@ def read_settings(path):
     return song, sections
 
 
-def make_instrument(ch, program, sections):
-    """Kanavan ch (0–15) soitin soittimella program (0–127 tai None): GM-oletus ja asetukset."""
+def make_instrument(ch, program, sections, bank=None):
+    """Kanavan ch (0–15) soitin soittimella program (0–127 tai None): GM-oletus, äänipankki
+    (kanavan oma bank tai kappaleen) ja asetukset."""
     inst = default_instrument(program, ch)
     p = (program or 0) + 1
+    if ch != DRUM_CH:
+        bank = sections.get((ch + 1, None), {}).get("bank") or sections.get("DEFAULT", {}).get("bank") or bank
+        if bank:                                            # pankin [DEFAULT] vain sen omille soittimille
+            b = read_bank(bank)
+            if (None, p) in b:
+                inst.update(b.get("DEFAULT", {}))
+                inst.update(b[(None, p)])
     order = ([] if ch == DRUM_CH else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
     for sec in order:
         inst.update(sections.get(sec, {}))
+    inst.pop("bank", None)
     return inst
 
 
@@ -671,7 +724,7 @@ def convert(path):
         if ev[0] == 0xC0 and ev[1] not in programs:
             programs[ev[1]] = ev[2]
     settings, sections = read_settings(cfg_path(path))
-    insts = [make_instrument(ch, programs.get(ch), sections) for ch in range(16)]
+    insts = [make_instrument(ch, programs.get(ch), sections, settings["bank"]) for ch in range(16)]
     prog, prog_index, current = [], {}, dict(programs)     # soitinvaihtojen soittimet, samat kerran
     out = []
     order = {0x80: 0, 0xB0: 1, 0xE0: 2, 0xC0: 3, 0x90: 4}  # samalla hetkellä: pois ennen päälle
@@ -682,7 +735,7 @@ def convert(path):
         if frame_ms:                                        # frame_events: seuraavaan ruutuun
             key = (ch, current.get(ch))
             if key not in framed:
-                framed[key] = make_instrument(ch, current.get(ch), sections)["frame"]
+                framed[key] = make_instrument(ch, current.get(ch), sections, settings["bank"])["frame"]
             if framed[key]:
                 ms = math.ceil(raw_ms / frame_ms - 1e-9) * frame_ms
                 if kind == 0x90:
@@ -699,12 +752,12 @@ def convert(path):
             out.append((round(ms), order[kind], "MEV_BEND", ch, a, b))
         elif kind == 0xC0 and current.get(ch) != a:
             current[ch] = a
-            c = c_inst(make_instrument(ch, a, sections))
+            c = c_inst(make_instrument(ch, a, sections, settings["bank"]))
             if c not in prog_index:
                 if len(prog) >= MAX_PROG:
                     raise MidiError("%s: yli %d eri soitinta soitinvaihdoissa" % (path, MAX_PROG))
                 prog_index[c] = len(prog)
-                prog.append(make_instrument(ch, a, sections))
+                prog.append(make_instrument(ch, a, sections, settings["bank"]))
             out.append((round(ms), order[kind], "MEV_PROGRAM", ch, prog_index[c], 0))
     out.sort(key=lambda e: (e[0], e[1]))
     if not any(e[2] == "MEV_ON" for e in out):
@@ -727,7 +780,7 @@ def c_inst(i):
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
             "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff, "
-            "%d, %d, %.3ff, %.3ff, %.3ff}") % (
+            "%d, %d, %.3ff, %.3ff, %.3ff, %d, %.3ff, %d, %.3ff, %.3ff, %d, %.2ff, %.3ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
@@ -735,8 +788,17 @@ def c_inst(i):
         *(i[k] for k in SID_KEYS), KIT_C[KITS.index(i["kit"])], *(i[k] for k in EXTRA_KEYS),
         0 if i.get("frame", 1) else 1,                     # MusicInstrument.frame_off
         *(i[k] for k in FM_KEYS), *(i[k] for k in BOW_KEYS),
-        TABLES.index(i["table"]), TABLES.index(i["table2"] if i["table2"] != "none" else i["table"]),
-        *(i[k] for k in WT_KEYS))
+        *tables(i), *(i[k] for k in WT_KEYS),
+        1 if i["table"] in SERIES else int(i["sweep"]), i["mod_rate"], MOD_SHAPES.index(i["mod_shape"]),
+        i["morph_lfo"], i["filter_lfo"], i["unison"], i["unison_detune"], i["unison_width"], i["noise"])
+
+
+def tables(i):
+    """(table, table2): sarjan nimi antaa sarjan päät (ja sweep = 1, ks. c_inst)."""
+    if i["table"] in SERIES:
+        a, b = SERIES[i["table"]]
+        return TABLES.index(a), TABLES.index(b)
+    return TABLES.index(i["table"]), TABLES.index(i["table2"] if i["table2"] != "none" else i["table"])
 
 
 MEV = {"MEV_OFF": 0, "MEV_ON": 1, "MEV_CC": 2, "MEV_BEND": 3, "MEV_PROGRAM": 4}   # midisidious.h

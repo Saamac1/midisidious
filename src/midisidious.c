@@ -154,6 +154,21 @@ static float vib_lfo(const MdsVoice *v, float t)
     return s;
 }
 
+/* hidas modulaatio-LFO: sini tai sujuva satunnainen (pisteiden välillä smoothstep), -1..1 */
+static void mod_update(Mds *m, MdsVoice *v, float t)
+{
+    float u = v->mod_rate * t + v->mod_ph;
+    if (v->mod_shape == 0) { v->mod_val = sinf(2.0f * PI * u); return; }
+    int32_t k = (int32_t)u;
+    if (k != v->mod_k) {
+        v->mod_k = k;
+        v->mod_a = v->mod_b;
+        v->mod_b = 2.0f * rnd(m) - 1.0f;
+    }
+    u -= (float)k;
+    v->mod_val = v->mod_a + (v->mod_b - v->mod_a) * u * u * (3.0f - 2.0f * u);
+}
+
 static void filter_update(Mds *m, MdsVoice *v, float t)
 {
     static const uint8_t TYPE[] = { F_NONE, F_LOW, F_HIGH, F_BAND };
@@ -162,6 +177,7 @@ static void filter_update(Mds *m, MdsVoice *v, float t)
         fc *= exp2f(v->fc_env * powf(ENV_FLOOR, t / v->fc_dec));
     if (v->fc_expr > 0.0f) fc *= exp2f(v->fc_expr * (m->expr[v->ch] - 1.0f));   /* ilmaisu kirkastaa */
     if (v->vib_tone > 0.0f && v->lfo_depth > 0.0f) fc *= exp2f(v->vib_tone * vib_lfo(v, t));
+    if (v->mod_flt != 0.0f) fc *= exp2f(v->mod_flt * v->mod_val);   /* hidas LFO avaa ja sulkee */
     biquad_set(&v->flt, TYPE[v->ftype], fc, v->q, m->rate);
 }
 
@@ -198,7 +214,8 @@ static float frac(float x) { return x - floorf(x); }
  * tasot l ja l+1. Vokaalien formantit ovat hertseinä, joten ne pysyvät paikallaan sävelen
  * noustessa (taso lasketaan omalla perustaajuudellaan). */
 #if MDS_WAVETABLE
-static float wt_tab[MDS_WT_TABLES][MDS_WT_LEVELS][MDS_WT_N + 1];
+static int16_t wt_tab[MDS_WT_TABLES][MDS_WT_LEVELS][MDS_WT_N + 1];   /* 16 bittiä: noin 280 kt */
+static float wt_g[MDS_WT_TABLES][MDS_WT_LEVELS];                        /* tason kerroin */
 static int wt_rate;
 
 #define WT_F0 27.5f                /* tason 0 perustaajuus (A0) */
@@ -236,7 +253,27 @@ static float wt_harm(int w, int k, float f)
         return a;
     }
     case 8: return k <= 16 ? DRAWBAR[k] : 0.0f;                             /* vetoaisaurut */
-    default: return k <= 40 ? powf((float)k, -.7f) : 0.0f;                  /* ruokopilli (trompette) */
+    case 9: return k <= 40 ? powf((float)k, -.7f) : 0.0f;                   /* ruokopilli (trompette) */
+    }
+    int s = (w - 10) % 6;                          /* PPG-sarjan aalto 0..5: tummasta kirkkaaseen */
+    float kf = (float)k;
+    switch ((w - 10) / 6) {
+    case 0: {                                      /* digi: osasävelkaista nousee pohjasta ylös */
+        float d = (log2f(kf) - 1.1f * (float)s) / .7f;
+        return expf(-d * d) + (k == 1 ? .25f : 0.0f);
+    }
+    case 1: {                                      /* metal: harvat korkeat osasävelet kirkastuvat */
+        static const uint8_t P[] = { 1, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59 };
+        float b = 3.0f * exp2f((float)s);
+        for (unsigned j = 0; j < sizeof P; j++)
+            if (P[j] == k) return k == 1 ? 1.0f : 1.0f / (1.0f + (kf / b) * (kf / b));
+        return 0.0f;
+    }
+    case 2: return k & 1 ? powf(kf, -(2.0f - .3f * (float)s)) : 0.0f;      /* glass: parittomat */
+    default: {                                     /* pulse: kaistarajattu pulssi 50 % -> 5 % */
+        static const float D[6] = { .5f, .35f, .25f, .15f, .09f, .05f };
+        return fabsf(sinf(PI * kf * D[s])) / kf;
+    }
     }
 }
 
@@ -245,7 +282,7 @@ static void wt_build(int rate)
     if (wt_rate == rate) return;
     for (int w = 0; w < MDS_WT_TABLES; w++)
         for (int l = 0; l < MDS_WT_LEVELS; l++) {
-            float f = WT_F0 * exp2f(.5f * (float)l), *t = wt_tab[w][l];
+            float f = WT_F0 * exp2f(.5f * (float)l), t[MDS_WT_N];
             int kmax = (int)(.45f * (float)rate / (f * 1.41421f));   /* vapaa tasoon l+1 asti */
             if (kmax > MDS_WT_N / 2 - 1) kmax = MDS_WT_N / 2 - 1;
             for (int i = 0; i < MDS_WT_N; i++) t[i] = 0.0f;
@@ -258,9 +295,12 @@ static void wt_build(int rate)
             }
             double e = 0;                                            /* jokainen taso sahan tasoiseksi */
             for (int i = 0; i < MDS_WT_N; i++) e += (double)t[i] * t[i];
-            float g = e > 0 ? (float)(.55 / sqrt(e / MDS_WT_N)) : 0.0f;
-            for (int i = 0; i < MDS_WT_N; i++) t[i] *= g;
-            t[MDS_WT_N] = t[0];                                      /* vartija interpolointiin */
+            float g = e > 0 ? (float)(.55 / sqrt(e / MDS_WT_N)) : 0.0f, pk = 0.0f;
+            for (int i = 0; i < MDS_WT_N; i++) { t[i] *= g; if (fabsf(t[i]) > pk) pk = fabsf(t[i]); }
+            float q = pk > 0.0f ? 32767.0f / pk : 0.0f;             /* koko 16 bitin alue */
+            for (int i = 0; i < MDS_WT_N; i++) wt_tab[w][l][i] = (int16_t)lrintf(t[i] * q);
+            wt_tab[w][l][MDS_WT_N] = wt_tab[w][l][0];                /* vartija interpolointiin */
+            wt_g[w][l] = pk / 32767.0f;
         }
     wt_rate = rate;
 }
@@ -272,27 +312,40 @@ static void wt_update(MdsVoice *v, float f, float t)
     int l = (int)u;
     if (l > MDS_WT_LEVELS - 2) { l = MDS_WT_LEVELS - 2; u = (float)l + 1.0f; }
     v->wt_lf = u - (float)l;
-    v->wta = wt_tab[v->wt1][l]; v->wtb = wt_tab[v->wt1][l + 1];
-    v->wtc = wt_tab[v->wt2][l]; v->wtd = wt_tab[v->wt2][l + 1];
     float mo = v->wt_morph;
     if (v->wt_menv != 0.0f && v->wt_mdec > 0.0f && t < v->wt_mdec) mo += v->wt_menv * powf(ENV_FLOOR, t / v->wt_mdec);
-    v->wt_m = mo < 0.0f ? 0.0f : mo > 1.0f ? 1.0f : mo;
+    if (v->mod_morph != 0.0f) mo += v->mod_morph * v->mod_val;
+    mo = mo < 0.0f ? 0.0f : mo > 1.0f ? 1.0f : mo;
+    int a = v->wt1, b = v->wt2;
+    if (v->wt_sweep) {                         /* sarja: kaksi vierekkäistä aaltoa matkan varrelta */
+        int lo = a < b ? a : b, hi = a < b ? b : a;
+        float p = (float)a + mo * (float)(b - a);
+        a = (int)p;
+        if (a >= hi) a = hi > lo ? hi - 1 : hi;
+        if (a < lo) a = lo;
+        mo = p - (float)a;
+        b = a < hi ? a + 1 : a;
+        if (mo > 1.0f) mo = 1.0f;
+    }
+    v->wta = wt_tab[a][l]; v->wtb = wt_tab[a][l + 1]; v->wga = wt_g[a][l]; v->wgb = wt_g[a][l + 1];
+    v->wtc = wt_tab[b][l]; v->wtd = wt_tab[b][l + 1]; v->wgc = wt_g[b][l]; v->wgd = wt_g[b][l + 1];
+    v->wt_m = mo;
 }
 
-static float wt_read(const float *tb, float p)
+static float wt_read(const int16_t *tb, float p)
 {
     float u = p * (float)MDS_WT_N;
     int i = (int)u;
     if (i >= MDS_WT_N) i = MDS_WT_N - 1;
-    return tb[i] + (tb[i + 1] - tb[i]) * (u - (float)i);
+    return (float)tb[i] + (float)(tb[i + 1] - tb[i]) * (u - (float)i);
 }
 
 static float wt_osc(const MdsVoice *v, float p)
 {
-    float a = wt_read(v->wta, p), b = wt_read(v->wtb, p);
+    float a = wt_read(v->wta, p) * v->wga, b = wt_read(v->wtb, p) * v->wgb;
     float x = a + (b - a) * v->wt_lf;
     if (v->wt_m > 0.0f) {
-        float c = wt_read(v->wtc, p), d = wt_read(v->wtd, p);
+        float c = wt_read(v->wtc, p) * v->wgc, d = wt_read(v->wtd, p) * v->wgd;
         x += (c + (d - c) * v->wt_lf - x) * v->wt_m;
     }
     return x;
@@ -338,6 +391,7 @@ static float voice_sample(Mds *m, MdsVoice *v)
                 v->sync_r *= exp2f(v->sync_env * powf(ENV_FLOOR, mt / v->sync_dec));
             if (v->sync_r < 1.0f) v->sync_r = 1.0f;
         }
+        if (v->mod_rate > 0.0f) mod_update(m, v, mt);
         if (v->ftype) filter_update(m, v, mt);
         if (v->fm) fm_update(v, mt);
         if (v->dr_cents > 0.0f) drift_update(m, v, mt);
@@ -389,6 +443,7 @@ static float voice_sample(Mds *m, MdsVoice *v)
         x += v->sub * sinf(2.0f * PI * v->psub);
         v->psub = advance(v->psub, f * .5f / (float)m->rate);
     }
+    if (v->noise > 0.0f) x += v->noise * (2.0f * rnd(m) - 1.0f);   /* kohinakerros (rms kuin aalto) */
     if (v->drive > 0.0f) x = tanhf(v->drive * x) * v->dnorm;
     if (v->filtered) x = biquad_run(&v->flt, x);
     if (v->trem > 0.0f) x *= 1.0f - v->trem * (.5f + .5f * sinf(2.0f * PI * v->trem_rate * mt));
@@ -620,6 +675,39 @@ static void arp_off(Mds *m, int ch, int note)
 }
 
 /* ---- MIDI-tapahtumat ------------------------------------------------------- */
+/* unison: nuotti soi n äänellä, vireet tasaisesti ±unison_detune/2, paikat leveyden yli,
+ * jokaisella oma vaihe, vaellus ja LFO; teho ennallaan (1/√n) */
+static void unison(Mds *m, MdsVoice *v, const MusicInstrument *in, float pan)
+{
+    int n = in->unison > 7 ? 7 : in->unison;
+    float g = 1.0f / sqrtf((float)n);
+    v->vel *= g;
+    MdsVoice proto = *v;
+    for (int u = 0; u < n; u++) {
+        MdsVoice *w = v;
+        if (u > 0) { w = alloc_voice(m); *w = proto; }
+        float x = 2.0f * (float)u / (float)(n - 1) - 1.0f;            /* -1..1 */
+        float r = exp2f(.5f * in->unison_detune * x / 1200.0f);
+        w->f0 *= r; w->fbase *= r;
+        w->lfo_depth *= r;
+        w->ph = rnd(m);
+        if (w->det > 1.0f) w->ph2 = rnd(m);
+        if (w->dr_cents > 0.0f) {
+            w->dr_rate = .6f + .8f * rnd(m);
+            w->dr_a = w->dr_cents * (2.0f * rnd(m) - 1.0f);
+            w->dr_b = w->dr_cents * (2.0f * rnd(m) - 1.0f);
+            drift_update(m, w, 0.0f);
+        }
+        if (w->mod_rate > 0.0f) {
+            w->mod_ph = rnd(m);
+            w->mod_a = 2.0f * rnd(m) - 1.0f;
+            w->mod_b = 2.0f * rnd(m) - 1.0f;
+            mod_update(m, w, 0.0f);
+        }
+        set_pan(w, pan + in->unison_width * x);
+    }
+}
+
 static void note_on(Mds *m, int ch, int note, int velocity)
 {
     const MusicInstrument *in = m->inst[ch];
@@ -651,6 +739,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->wt1 = in->table < MDS_WT_TABLES ? in->table : 0;
         v->wt2 = in->table2 < MDS_WT_TABLES ? in->table2 : v->wt1;
         v->wt_morph = in->morph; v->wt_menv = in->morph_env; v->wt_mdec = in->morph_decay;
+        v->wt_sweep = in->sweep;
 #else
         v->wave = W_SAW;
 #endif
@@ -712,6 +801,18 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->vib_tone = in->vibrato_tone;
     }
     v->fc_expr = in->filter_expr;
+    if (in->mod_rate > 0.0f) {                               /* hidas LFO, vaihe nuoteittain */
+        v->mod_rate = in->mod_rate;
+        v->mod_shape = in->mod_shape;
+        v->mod_morph = in->morph_lfo;
+        v->mod_flt = in->filter_lfo;
+        v->mod_ph = rnd(m);
+        v->mod_k = 0;
+        v->mod_a = 2.0f * rnd(m) - 1.0f;
+        v->mod_b = 2.0f * rnd(m) - 1.0f;
+        mod_update(m, v, 0.0f);
+    }
+    v->noise = in->noise;
     if (in->scoop > 0.0f && in->wave != MUS_NOISE) {         /* jousen isku */
         v->scoop_oct = -in->scoop / 1200.0f;
         v->scoop_t = in->scoop_time > 0.0f ? in->scoop_time : .05f;
@@ -742,6 +843,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     float pan = in->pan + m->pan[ch];
     if (in->spread > 0.0f) pan += in->spread * (2.0f * rnd(m) - 1.0f);   /* ryhmä levittyy */
     set_pan(v, pan);
+    if (in->unison > 1 && !v->arp) unison(m, v, in, pan);
 }
 
 static void note_off(Mds *m, int ch, int note)
