@@ -185,6 +185,8 @@ pub struct Mds {
     expr: [f32; 16],
     pan: [f32; 16],
     bend: [f32; 16],
+    /// kanavan viritys tehosteille (`tune`), 1 = ei siirtoa
+    tune: [f32; 16],
     pedal: [u8; 16],
     last_f: [f32; 16],
     arp_n: [u8; 16],
@@ -774,6 +776,7 @@ impl Mds {
             expr: [0.0; 16],
             pan: [0.0; 16],
             bend: [0.0; 16],
+            tune: [1.0; 16],
             pedal: [0; 16],
             last_f: [0.0; 16],
             arp_n: [0; 16],
@@ -863,6 +866,7 @@ impl Mds {
         dur: f32,
         vol: f32,
     ) -> usize {
+        let (f0, f1) = (f0 * self.tune[ch], f1 * self.tune[ch]);
         let comp = self.dcomp as i32;
         self.dcomp = self.dcomp.wrapping_add(1);
         let rate = self.rate as f32;
@@ -921,6 +925,10 @@ impl Mds {
     fn drum_noise(&mut self, ch: usize, dur: f32, vol: f32, ftype: u8, freq: f32, q: f32) {
         let i = self.drum_voice(ch, W_NOISE, 0.0, 0.0, 0.0, dur, vol);
         let rate = self.rate;
+        let mut freq = freq * self.tune[ch];
+        if self.tune[ch] != 1.0 {
+            freq = freq.clamp(20.0, 0.45 * rate as f32);
+        }
         let v = &mut self.v[i];
         v.filtered = 1;
         biquad_set(&mut v.flt, ftype, freq, q, rate);
@@ -1500,6 +1508,7 @@ impl Mds {
             self.expr[c] = 1.0;
             self.pan[c] = 0.0;
             self.bend[c] = 1.0;
+            self.tune[c] = 1.0;
             self.pedal[c] = 0;
             self.last_f[c] = 0.0;
             self.arp_n[c] = 0;
@@ -1599,6 +1608,7 @@ impl Mds {
             self.expr[c] = 1.0;
             self.pan[c] = 0.0;
             self.bend[c] = 1.0;
+            self.tune[c] = 1.0;
             self.pedal[c] = 0;
             self.last_f[c] = 0.0;
             self.arp_n[c] = 0;
@@ -1640,6 +1650,22 @@ impl Mds {
     pub fn pitch_bend(&mut self, ch: u8, value: u16) {
         let x = value.min(16383) as i32 - 8192;
         self.bend[(ch & 15) as usize] = 2.0f32.powf(x as f32 / 8192.0 * 2.0 / 12.0);
+    }
+
+    /// Kanavan viritys puolisävelaskelina ilman taivutuksen ±2:n rajaa (tehosteiden liu'ut ja
+    /// murtosävelet). Soivat nuotit seuraavat heti; rumpuun vaikuttaa lyöntihetken arvo.
+    /// Kappaleen alku ja `start_free` palauttavat nollaan.
+    pub fn tune(&mut self, ch: u8, semitones: f32) {
+        self.tune[(ch & 15) as usize] = if semitones == 0.0 {
+            1.0
+        } else {
+            (semitones.clamp(-96.0, 96.0) / 12.0).exp2()
+        };
+    }
+
+    /// Soiko kanavalla vielä ääni (myös häipyvä)?
+    pub fn channel_active(&self, ch: u8) -> bool {
+        self.v.iter().any(|v| v.active != 0 && v.ch == (ch & 15))
     }
 
     /// Soiva kappale.
@@ -1718,6 +1744,17 @@ impl Mds {
     /// Yksi stereonäyte: lisää arvon l:ään ja r:ään (kappaleen volume ja hiljennys mukana).
     /// Tyypillinen taso on noin ±10; skaalaa omalla kertoimella (esim. 0,1).
     pub fn sample(&mut self, l: &mut f32, r: &mut f32) {
+        self.mix::<false>(l, r, &mut [[0.0; 2]; 16]);
+    }
+
+    /// Kuten `sample`, mutta kanavat erikseen: lisää jokaisen kanavan stereonäytteen `out`-riville.
+    /// Master-kaiku ja bassokorostus eivät ole mukana, joten kutsuja voi käsitellä kanavat itse.
+    pub fn sample_channels(&mut self, out: &mut [[f32; 2]; 16]) {
+        self.mix::<true>(&mut 0.0, &mut 0.0, out);
+    }
+
+    #[inline]
+    fn mix<const SPLIT: bool>(&mut self, l: &mut f32, r: &mut f32, out: &mut [[f32; 2]; 16]) {
         let (frame_rate, bass, volume) = if self.song.is_some() {
             self.tick();
             match self.song.as_ref() {
@@ -1774,7 +1811,7 @@ impl Mds {
                         v.fbase = note_hz(nt as i32 + v.transpose as i32);
                     }
                 }
-                v.f0 = v.fbase * self.bend[ch];
+                v.f0 = v.fbase * self.bend[ch] * self.tune[ch];
                 if v.glide > 0.0 {
                     let tg = if v.framed != 0 {
                         v.tq
@@ -1800,8 +1837,14 @@ impl Mds {
             let x = voice_sample(wt, &mut self.rng, rate, inv_rate, self.expr[ch], v)
                 * self.vol[ch]
                 * self.expr[ch];
-            ml += x * v.gl;
-            mr += x * v.gr;
+            if SPLIT {
+                let g = self.gain * volume;
+                out[ch][0] += x * v.gl * g;
+                out[ch][1] += x * v.gr * g;
+            } else {
+                ml += x * v.gl;
+                mr += x * v.gr;
+            }
             if rv_on {
                 let send = x * self.inst[ch].reverb * self.rvcc[ch];
                 sl += send * v.gl;
@@ -1811,6 +1854,9 @@ impl Mds {
             if v.n >= v.len {
                 v.active = 0;
             }
+        }
+        if SPLIT {
+            return;
         }
         if rv_on {
             self.rv.run(sl, sr, &mut ml, &mut mr);

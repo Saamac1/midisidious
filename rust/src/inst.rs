@@ -115,6 +115,41 @@ pub struct Instrument {
     pub noise: f32,
 }
 
+impl Instrument {
+    /// Soitin väliltä `self`…`to`: jokainen eroava luku arvotaan erikseen (`draw` antaa 0–1),
+    /// joten tehosteen jokainen soitto saa oman sointinsa. Aalto, suodatin ja muut valinnat
+    /// ovat `self`:n. `draw` kutsutaan vain eroaville luvuille.
+    pub fn between(&self, to: &Instrument, mut draw: impl FnMut() -> f32) -> Instrument {
+        let mut i = *self;
+        macro_rules! lerp {
+            ($($f:ident)*) => {$(
+                if self.$f != to.$f {
+                    i.$f = self.$f + (to.$f - self.$f) * draw();
+                }
+            )*};
+        }
+        lerp!(
+            pw attack decay sustain release volume pan
+            vib_rate vib_cents pwm pwm_rate cutoff resonance filter_key
+            filter_env filter_decay filter_vel detune sub drive ring
+            sync sync_env sync_decay arp glide tremolo tremolo_rate
+            ring_mix reverb fm_ratio fm_index fm_env fm_decay fm_vel
+            fm_feedback filter_expr vel_attack vibrato_delay vibrato_var vibrato_tone scoop
+            scoop_time drift spread morph morph_env morph_decay mod_rate
+            morph_lfo filter_lfo unison_detune unison_width noise
+        );
+        if self.transpose != to.transpose {
+            let d = (to.transpose - self.transpose) as f32;
+            i.transpose = self.transpose + (d * draw()).round() as i32;
+        }
+        if self.unison != to.unison {
+            let d = to.unison as f32 - self.unison as f32;
+            i.unison = (self.unison as f32 + d * draw()).round() as u8;
+        }
+        i
+    }
+}
+
 /// Kappale: tapahtumat ja soittimet.
 #[derive(Clone, Debug, Default)]
 pub struct Song {

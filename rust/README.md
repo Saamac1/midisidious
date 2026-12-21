@@ -50,7 +50,8 @@ Soittimen arvot pyöristetään kuten `mid2c.py`:n C-data (`%.3f` …).
 
 Rust-version lisäykset: `Mds::set_loop`, `play_from` (kappale kesken, ohjaimet ja soitinvaihdot
 otetaan käyttöön), `position_ms`, `note_on`/`note_off`/`control_change`/`pitch_bend` ilman
-kappaletta, `start_free` (vapaa soitto alusta), `Mds::without_reverb`, `Song::loop_ms`,
+kappaletta, `start_free` (vapaa soitto alusta), `tune` (kanavan viritys ilman ±2:n
+rajaa), `sample_channels` (kanavat erikseen), `channel_active`, `Instrument::between` (soitin väliltä), `Mds::without_reverb`, `Song::loop_ms`,
 `SongOptions::sections` (osiot tiedoston päälle, kuten RLML:n `midi`-kohdat) ja
 `instrument()` (yksi soitin ilman kappaletta: GM-ohjelma tai rummut, pankki ja avaimet).
 

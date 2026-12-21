@@ -1,6 +1,8 @@
 //! Rajapinta: soitto, hiljennys, silmukka, yksittäiset nuotit ja asetusten virheet.
 
-use midisidious::{Banks, Event, Instrument, Mds, Song, SongOptions, ev, load_song, wave};
+use midisidious::{
+    Banks, Event, Instrument, Mds, Song, SongOptions, ev, instrument, load_song, wave,
+};
 use std::sync::Arc;
 
 fn inst(w: u8) -> Instrument {
@@ -304,4 +306,86 @@ fn an_instrument_without_a_song() {
     assert!(e.unwrap_err().starts_with("g.rlml:7: [1] cutoff = 5"));
     let e = midisidious::instrument(None, false, Some("ei"), &[], &banks, "g.rlml", 7);
     assert!(e.unwrap_err().contains("tuntematon äänipankki ei"));
+}
+
+/// Yhden kanavan perustaajuus nollakohdista.
+fn hz(x: &[f32], rate: f32) -> f32 {
+    let up = x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+    up as f32 * rate / x.len() as f32
+}
+
+#[test]
+fn tune_goes_beyond_the_bend_range() {
+    let keys = [
+        ("wave", "sine"),
+        ("fm_index", "0"),
+        ("fm_env", "0"),
+        ("fm_vel", "0"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()));
+    let sine = instrument(Some(80), false, None, &keys, &Banks::builtin(), "t", 1).unwrap();
+    let mut m = Mds::without_reverb(44100, 1, 8);
+    m.start_free();
+    m.tune(0, 12.0);
+    m.note_on(0, &sine, 69, 100);
+    let take = |m: &mut Mds| -> Vec<f32> {
+        (0..22050)
+            .map(|_| {
+                let mut c = [[0.0; 2]; 16];
+                m.sample_channels(&mut c);
+                assert_eq!(c[1], [0.0; 2]);
+                c[0][0]
+            })
+            .collect()
+    };
+    let a = hz(&take(&mut m), 44100.0);
+    m.tune(0, -12.0);
+    let b = hz(&take(&mut m), 44100.0);
+    assert!(
+        (a - 880.0).abs() < 12.0 && (b - 220.0).abs() < 8.0,
+        "{a} {b}"
+    );
+    assert!(m.channel_active(0) && !m.channel_active(1));
+    m.note_off(0, 69);
+    take(&mut m);
+    take(&mut m);
+    m.start_free();
+    assert!(!m.channel_active(0));
+}
+
+#[test]
+fn channels_sum_to_the_mix() {
+    let b = Banks::builtin();
+    let i = instrument(Some(48), false, None, &[], &b, "t", 1).unwrap();
+    let d = instrument(None, true, None, &[], &b, "t", 1).unwrap();
+    let make = || {
+        let mut m = Mds::without_reverb(44100, 5, 8);
+        m.note_on(0, &i, 60, 100);
+        m.note_on(3, &d, 38, 100);
+        m
+    };
+    let (mut a, mut c) = (make(), make());
+    for _ in 0..4410 {
+        let (mut l, mut r) = (0.0, 0.0);
+        a.sample(&mut l, &mut r);
+        let mut o = [[0.0f32; 2]; 16];
+        c.sample_channels(&mut o);
+        let s: f32 = o.iter().map(|x| x[0]).sum();
+        assert!((s - l).abs() < 1e-5, "{s} {l}");
+    }
+}
+
+#[test]
+fn between_draws_only_what_differs() {
+    let b = Banks::builtin();
+    let k = |v: &str| [("release".to_string(), v.to_string())];
+    let lo = instrument(Some(9), false, None, &k("0.2"), &b, "t", 1).unwrap();
+    let hi = instrument(Some(9), false, None, &k("0.6"), &b, "t", 1).unwrap();
+    let mut n = 0;
+    let m = lo.between(&hi, || {
+        n += 1;
+        0.5
+    });
+    assert_eq!(n, 1);
+    assert!((m.release - 0.4).abs() < 1e-6 && m.wave == lo.wave && m.decay == lo.decay);
 }
