@@ -1166,6 +1166,85 @@ static void test_wavetable(void)
 #endif
 }
 
+/* dronet: PPG-pyyhkäisy, hidas LFO, unison ja kohinakerros */
+static double side_rms(const float *st, int from, int to)         /* (L − R) / 2 */
+{
+    double sum = 0;
+    for (int i = from; i < to; i++) { double d = .5 * (st[2 * i] - st[2 * i + 1]); sum += d * d; }
+    return sqrt(sum / (to - from));
+}
+
+static void test_drone(void)
+{
+    static const MusicEvent A3[] = { { 0, MEV_ON, 0, 57, 100 }, { 900, MEV_OFF, 0, 57, 0 }, { 2000, MEV_CC, 0, 7, 127 } };
+#if MDS_WAVETABLE
+    /* sarja: morph 0,5 kuuden aallon sarjassa (digi 10..15) = aaltojen 12 ja 13 puoliväli */
+    MusicInstrument in = plain(MUS_TABLE);
+    in.table = 10; in.table2 = 15; in.sweep = 1; in.morph = .5f;
+    play_bowed(&in, A3, 3, abuf);
+    play_table(12, 13, .5f, 57, fbuf);
+    CHECK(diff_rms(abuf, fbuf, 0, 44100) < 1e-6);
+    in.morph = 1; play_bowed(&in, A3, 3, abuf);                    /* pää: viimeinen aalto */
+    play_table(15, 15, 0, 57, fbuf);
+    CHECK(diff_rms(abuf, fbuf, 0, 44100) < 1e-6);
+    in.table = 15; in.table2 = 10; in.morph = .2f;                 /* toisin päin: 15 -> 10 */
+    play_bowed(&in, A3, 3, abuf);
+    play_table(14, 13, 0, 57, fbuf);
+    CHECK(diff_rms(abuf, fbuf, 0, 44100) < 1e-6);
+    /* hidas LFO sekoitukseen: kirkkaus vaihtelee ajassa, ilman LFO:ta pysyy */
+    in = plain(MUS_TABLE);
+    in.table = 4; in.table2 = 0; in.morph = .5f;                   /* u <-> a */
+    play_bowed(&in, A3, 3, abuf);
+    double still = bright_spread(abuf, 4410, 35280, 2205);
+    in.mod_rate = 2; in.morph_lfo = .5f;
+    play_bowed(&in, A3, 3, abuf);
+    double moving = bright_spread(abuf, 4410, 35280, 2205);
+    CHECK(moving > 5 * still && moving > .05);
+    play_bowed(&in, A3, 3, fbuf);                                  /* sama siemen: sama tulos */
+    CHECK(diff_rms(abuf, fbuf, 0, 44100) == 0);
+    in.mod_shape = 1;                                              /* satunnainen: rajoissaan */
+    play_bowed(&in, A3, 3, abuf);
+    CHECK(all_finite(abuf, 44100) && win_peak(abuf, 0, 44100) < 3);
+    CHECK(bright_spread(abuf, 4410, 35280, 2205) > 2 * still);
+#endif
+    /* hidas LFO suodattimeen */
+    MusicInstrument sw = plain(MUS_SAW);
+    sw.filter = MUS_FILTER_LOW; sw.cutoff = 1000; sw.resonance = .707f;
+    play_bowed(&sw, A3, 3, abuf);
+    double fs = bright_spread(abuf, 4410, 35280, 2205);
+    sw.mod_rate = 1.5f; sw.filter_lfo = 1.5f;
+    play_bowed(&sw, A3, 3, abuf);
+    CHECK(bright_spread(abuf, 4410, 35280, 2205) > 5 * fs);
+    /* unison: 5 ääntä, leveä stereo, teho ennallaan */
+    MusicSong song = test_song();
+    song.inst[0] = plain(MUS_SAW);
+    song.ev = A3; song.count = 3;
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, fbuf, 4410);
+    CHECK(mds_voices(&mds) == 1);
+    play_bowed(&song.inst[0], A3, 3, fbuf);
+    double r1 = win_rms(fbuf, 4410, 35280), s1 = side_rms(fbuf, 4410, 35280);
+    song.inst[0].unison = 5; song.inst[0].unison_detune = 20; song.inst[0].unison_width = .8f;
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 4410);
+    CHECK(mds_voices(&mds) == 5);
+    play_bowed(&song.inst[0], A3, 3, abuf);
+    double r5 = win_rms(abuf, 4410, 35280), s5 = side_rms(abuf, 4410, 35280);
+    CHECK(r5 > .6 * r1 && r5 < 1.4 * r1);
+    CHECK(s1 < 1e-6 && s5 > .2 * r5);
+    CHECK(all_finite(abuf, 44100));
+    /* kohinakerros: kirkkaampi, tasoltaan hallittu */
+    MusicInstrument si = plain(MUS_SINE);
+    play_bowed(&si, A3, 3, abuf);
+    double b0 = brightness(abuf, 4410, 35280), q0 = win_rms(abuf, 4410, 35280);
+    si.noise = .5f;
+    play_bowed(&si, A3, 3, abuf);
+    CHECK(brightness(abuf, 4410, 35280) > 5 * b0);
+    CHECK(win_rms(abuf, 4410, 35280) < 2 * q0);
+}
+
 static void test_drum_quality(void)
 {
     MusicSong song = test_song();
@@ -1362,6 +1441,7 @@ int main(void)
     test_retrigger();
     test_drum_quality();
     test_wavetable();
+    test_drone();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

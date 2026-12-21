@@ -57,7 +57,7 @@ def write_mid(data, cfg=None):
     return f.name
 
 
-WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f"                                 # c_inst: wavetable-avaimet (oletus)
+WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f"                                 # c_inst: wavetable-avaimet (oletus)
 BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f, " + WT_OFF   # jouset pois
 FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f, " + BOW_OFF   # FM pois ja jousiavaimet pois
 PIANO_FM = "1.0000f, 0.000f, 1.200f, 0.0800f, 0.000f, 0.000f, " + BOW_OFF  # oletuspiano: FM-vasaraisku
@@ -307,6 +307,83 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(mid2c.default_instrument(38, 0)["fm_index"], 0)    # SID-basso säilyy
         self.assertEqual(mid2c.default_instrument(0, 9)["fm_index"], 0)     # rummut
 
+    def bank(self, text):
+        """Väliaikainen äänipankki "testi" (BANK_DIR vaihdetaan testin ajaksi)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        with open(os.path.join(d, "testi.cfg"), "w", encoding="utf-8") as f:
+            f.write(text)
+        old = mid2c.BANK_DIR
+        mid2c.BANK_DIR = d
+        mid2c._BANKS.clear()
+        self.addCleanup(setattr, mid2c, "BANK_DIR", old)
+        self.addCleanup(mid2c._BANKS.clear)
+
+    def test_bank(self):
+        self.bank("[DEFAULT]\ncutoff = 500\n[program 1]\nvolume = 0.3\nsub = 0.2\n")
+        notes = [(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00"), (0, b"\x91\x3c\x64"), (10, b"\x81\x3c\x00"),
+                 (0, b"\x99\x24\x64"), (10, b"\x89\x24\x00")]
+        # järjestys: GM < pankin [DEFAULT] < pankin [program P] < kappaleen asetukset
+        song = self.convert(midi([notes]), "[song]\nbank = testi\n[1]\nsub = 0.5\n")
+        a, b, drums = song["insts"][0], song["insts"][1], song["insts"][9]
+        self.assertEqual((a["volume"], a["sub"], a["cutoff"]), (.3, .5, 500))
+        self.assertEqual((b["volume"], b["sub"], b["cutoff"]), (.3, .2, 500))
+        self.assertEqual(drums, mid2c.default_instrument(None, 9))          # rummuilla ei pankkia
+        self.assertNotIn("bank", a)
+        # kanavan oma pankki
+        song = self.convert(midi([notes]), "[2]\nbank = testi\n")
+        self.assertEqual(song["insts"][0], mid2c.default_instrument(None, 0))
+        self.assertEqual(song["insts"][1]["volume"], .3)
+        # soitin, jota pankissa ei ole, soi GM:nä (pankin [DEFAULT] ei koske sitä); soitinvaihto käyttää pankkia
+        song = self.convert(midi([[(0, b"\xc0\x28"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00"),
+                                   (0, b"\xc0\x00"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]),
+                            "[song]\nbank = testi\n")
+        self.assertEqual(song["insts"][0], mid2c.default_instrument(40, 0))
+        self.assertEqual([(i["volume"], i["cutoff"]) for i in song["prog"]], [(.3, 500)])
+        for cfg, msg in (("[song]\nbank = ei\n", r"tuntematon bank = ei \(on: testi\)"),
+                         ("[2 program 1]\nbank = testi\n", r"bank valitaan \[song\]-, \[DEFAULT\]- tai \[N\]-osiossa"),
+                         ("[program 1]\nbank = testi\n", r"bank valitaan")):
+            with self.assertRaisesRegex(mid2c.MidiError, msg):
+                self.convert(midi([notes]), cfg)
+        for text, msg in (("[3]\nsub = 1\n", r"pankissa vain \[DEFAULT\] ja \[program P\], ei \[3\]"),
+                          ("[song]\nvolume = 1\n", r"ei \[song\]"),
+                          ("[program 2]\nbank = testi\n", r"pankki ei voi valita pankkia"),
+                          ("[program 2]\ncutoff = 5\n", r"cutoff = 5 ei ole välillä")):
+            with self.subTest(text=text):
+                self.bank(text)
+                with self.assertRaisesRegex(mid2c.MidiError, msg):
+                    self.convert(midi([notes]), "[song]\nbank = testi\n")
+
+    def test_scifi_bank(self):
+        self.assertIn("scifi", mid2c.banks())
+        b = mid2c.read_bank("scifi")
+        self.assertGreaterEqual(len(b) - 1, 30)
+        for (ch, prog) in [k for k in b if k != "DEFAULT"]:
+            i = mid2c.make_instrument(0, prog - 1, {}, "scifi")
+            self.assertTrue(mid2c.c_inst(i).startswith("{MUS_"), prog)
+        pad = mid2c.make_instrument(0, 88, {}, "scifi")                    # 89: drone
+        self.assertEqual((pad["wave"], pad["table"], pad["mod_shape"]), ("table", "digi", "random"))
+        self.assertGreater(pad["unison"], 1)
+        self.assertEqual(mid2c.make_instrument(0, 9, {}, "scifi"), mid2c.default_instrument(9, 0))   # ei pankissa
+
+    def test_drone_keys(self):
+        cfg = ("[1]\nwave = table\ntable = digi\nmorph = 0.5\nmod_rate = 0.2\nmod_shape = random\n"
+               "morph_lfo = -0.3\nfilter_lfo = 1.5\nunison = 5\nunison_detune = 20\nunison_width = 0.8\n"
+               "noise = 0.1\n")
+        song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(
+            ", 10, 15, 0.500f, 0.000f, 0.500f, 1, 0.200f, 1, -0.300f, 1.500f, 5, 20.00f, 0.800f, 0.100f}"))
+        cfg = "[1]\nwave = table\ntable = o\ntable2 = digi3\nsweep = 1\n"     # oma väli: o .. digi3
+        song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        self.assertIn(", 3, 12, 0.000f, 0.000f, 0.500f, 1, ", mid2c.c_inst(song["insts"][0]))
+        for cfg, msg in (("[1]\nunison = 8\n", r"unison = 8 ei ole välillä"),
+                         ("[1]\nmod_shape = square\n", r"tuntematon mod_shape = square"),
+                         ("[1]\nsweep = 0.5\n", r"sweep = 0.5: 0 tai 1"),
+                         ("[1]\ntable2 = digi\n", r"tuntematon table2 = digi")):
+            with self.subTest(cfg=cfg):
+                with self.assertRaisesRegex(mid2c.MidiError, msg):
+                    self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+
     def test_wavetable(self):
         for p, t in ((16, "drawbar"), (19, "plenum"), (20, "reed"), (52, "a"), (53, "o")):   # urut ja kuoro
             i = mid2c.default_instrument(p, 0)
@@ -316,9 +393,9 @@ class Mid2cTest(unittest.TestCase):
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         c = mid2c.c_inst(song["insts"][0])
         self.assertTrue(c.startswith("{MUS_TABLE,"))
-        self.assertTrue(c.endswith(", 6, 3, 0.300f, -0.500f, 2.000f}"), c)
+        self.assertTrue(c.endswith(", 6, 3, 0.300f, -0.500f, 2.000f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f}"), c)
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), "[1]\nwave = table\ntable = u\n")
-        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 4, 4, 0.000f, 0.000f, 0.500f}"))   # table2 = sama
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 4, 4, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f}"))   # table2 = sama
 
     def test_bowed(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
@@ -585,6 +662,19 @@ class RenderTest(unittest.TestCase):
                 p = self.render("--reverb", bad)
                 self.assertNotEqual(p.returncode, 0)
                 self.assertIn("--reverb", p.stdout)
+
+    def test_bank_option(self):
+        plain = os.path.join(self.dir, "gm.wav")
+        scifi = os.path.join(self.dir, "scifi.wav")
+        self.assertEqual(self.render("-o", plain).returncode, 0)
+        p = self.render("-o", scifi, "--bank", "scifi")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("[song] bank = scifi", p.stdout)
+        with open(plain, "rb") as a, open(scifi, "rb") as b:
+            self.assertNotEqual(a.read(), b.read())
+        p = self.render("--bank", "ei-ole")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("tuntematon bank = ei-ole", p.stdout)
 
     def test_frame_options(self):
         with open(self.mid + ".himmeli.cfg", "w") as f:

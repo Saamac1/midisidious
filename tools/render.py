@@ -7,10 +7,11 @@ render – MIDI-tiedosto suoraan WAV- tai MP3-tiedostoksi midisidious-soittimell
     tools/render.py KAPPALE.mid -o ulos.mp3     # päätteen mukaan WAV tai MP3
     tools/render.py KAPPALE.mid --cfg oma.cfg --level 0.08
     tools/render.py KAPPALE.mid --reverb 0.3 --room 0.8 --damping 0.4
+    tools/render.py KAPPALE.mid --bank scifi    # äänipankki (tools/banks/scifi.cfg)
     tools/render.py KAPPALE.mid --frame-rate 50 --frame-events   # C64-tyylinen ruututila
 
 Asetukset luetaan MIDIn vierestä (KAPPALE.mid.himmeli.cfg), ellei --cfg anna muuta.
---reverb, --room, --damping, --frame-rate ja --frame-events korvaavat asetusten
+--reverb, --room, --damping, --bank, --frame-rate ja --frame-events korvaavat asetusten
 [song]-arvot; muut asetukset säilyvät.
 Tekee väliaikaiskansiossa saman kuin käsin: mid2c.py -> C-data, käännös
 mdswav-ohjelmaksi ja soitto. Tarvitaan C-kääntäjä (CC, oletus cc) ja Python 3.
@@ -76,7 +77,7 @@ def write_cfg(src, dst, song):
         if not cp.has_section("song"):
             cp.add_section("song")
         for k, v in song.items():
-            cp["song"][k] = repr(v)
+            cp["song"][k] = v if isinstance(v, str) else repr(v)
     with open(dst, "w", encoding="utf-8") as f:
         cp.write(f)
 
@@ -100,6 +101,7 @@ def main():
     ap.add_argument("--reverb", type=unit, help="master-kaiun määrä 0–1 (0.3 ≈ sali, 0 = pois)")
     ap.add_argument("--room", type=unit, help="kaiun tilan koko 0–1 (oletus 0.7)")
     ap.add_argument("--damping", type=unit, help="diskantin vaimeneminen kaiussa 0–1 (oletus 0.5)")
+    ap.add_argument("--bank", help="äänipankki koko kappaleelle (tools/banks/NIMI.cfg, esim. scifi)")
     ap.add_argument("--frame-rate", type=frame_rate, metavar="HZ",
                     help="ruututila: modulaatiot porrastuvat kuin C64:llä (50 PAL, 60 NTSC, 0 = pois)")
     ap.add_argument("--frame-events", action="store_const", const=1,
@@ -123,7 +125,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mdsrender") as tmp:
         mid = os.path.join(tmp, SONG + ".mid")
         shutil.copyfile(args.midi, mid)
-        song = {k: getattr(args, k) for k in ("reverb", "room", "damping", "frame_rate", "frame_events")
+        song = {k: getattr(args, k) for k in ("reverb", "room", "damping", "frame_rate", "frame_events", "bank")
                 if getattr(args, k) is not None}
         if os.path.isfile(cfg):
             print("render: asetukset %s" % cfg)
