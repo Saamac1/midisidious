@@ -1,0 +1,307 @@
+//! Rajapinta: soitto, hiljennys, silmukka, yksittäiset nuotit ja asetusten virheet.
+
+use midisidious::{Banks, Event, Instrument, Mds, Song, SongOptions, ev, load_song, wave};
+use std::sync::Arc;
+
+fn inst(w: u8) -> Instrument {
+    Instrument {
+        wave: w,
+        pw: 0.25,
+        attack: 0.005,
+        decay: 0.1,
+        sustain: 0.6,
+        release: 0.05,
+        volume: 1.0,
+        ..Default::default()
+    }
+}
+
+/// tests/test_mds.c: test_song (C4, A4, bassorumpu, pedaali)
+fn test_song() -> Song {
+    let e = |ms, kind, ch, a, b| Event { ms, kind, ch, a, b };
+    let mut s = Song {
+        name: "testi".into(),
+        events: vec![
+            e(0, ev::ON, 0, 60, 100),
+            e(0, ev::ON, 9, 36, 100),
+            e(0, ev::CC, 0, 64, 127),
+            e(100, ev::ON, 1, 69, 90),
+            e(200, ev::OFF, 0, 60, 0),
+            e(220, ev::OFF, 1, 69, 0),
+            e(400, ev::CC, 0, 64, 0),
+        ],
+        length_ms: 400,
+        volume: 1.0,
+        ..Default::default()
+    };
+    for c in 0..16 {
+        s.inst[c] = inst(if c == 9 { wave::DRUMS } else { wave::PULSE });
+    }
+    s.inst[1].wave = wave::TRIANGLE;
+    s.inst[1].vib_cents = 20.0;
+    s.inst[1].vib_rate = 5.0;
+    s
+}
+
+fn run(m: &mut Mds, frames: usize) -> f32 {
+    let mut buf = vec![0.0; frames * 2];
+    m.render(&mut buf, 0.1);
+    buf.iter().fold(0.0f32, |a, x| a.max(x.abs()))
+}
+
+#[test]
+fn a_song_plays_and_ends_by_itself() {
+    let mut m = Mds::new(44100, 21);
+    run(&mut m, 4410);
+    assert!(!m.playing());
+    m.play(Some(Arc::new(test_song())));
+    assert!(m.playing());
+    run(&mut m, 441 * 5);
+    assert_eq!(m.voices(), 3);
+    run(&mut m, 441 * 14);
+    assert_eq!(m.voices(), 3);
+    run(&mut m, 441 * 13);
+    assert_eq!(m.voices(), 2, "pedaali pitää nuotin, rummun runko soi");
+    run(&mut m, 441 * 10);
+    assert_eq!(m.voices(), 2);
+    run(&mut m, 441 * 15);
+    assert_eq!(m.voices(), 0);
+    run(&mut m, 10);
+    assert!(!m.playing());
+}
+
+#[test]
+fn stop_fades_out() {
+    let mut m = Mds::new(44100, 1);
+    m.play(Some(Arc::new(test_song())));
+    run(&mut m, 441);
+    m.stop(0.05);
+    assert!(m.playing());
+    run(&mut m, 441 * 6);
+    assert!(!m.playing());
+    m.play(Some(Arc::new(test_song())));
+    m.stop(0.0);
+    assert!(!m.playing());
+}
+
+#[test]
+fn a_looped_song_goes_on() {
+    let mut m = Mds::new(44100, 1);
+    m.play(Some(Arc::new(test_song())));
+    m.set_loop(Some(0));
+    run(&mut m, 44100 * 2);
+    assert!(m.playing());
+    assert!(m.position_ms() < 500, "kohta {} ms", m.position_ms());
+    assert!(run(&mut m, 4410) > 0.01);
+    m.set_loop(None);
+    run(&mut m, 44100);
+    assert!(!m.playing());
+}
+
+#[test]
+fn notes_play_without_a_song() {
+    let mut m = Mds::without_reverb(44100, 1, 8);
+    assert!(!m.playing());
+    let lead = inst(wave::SAW);
+    m.note_on(0, &lead, 72, 100);
+    m.note_on(1, &inst(wave::DRUMS), 38, 110);
+    assert!(m.playing());
+    assert!(run(&mut m, 2205) > 0.01);
+    m.note_off(0, 72);
+    run(&mut m, 44100);
+    assert_eq!(m.voices(), 0);
+    assert!(!m.playing());
+    // kappale ja nuotit eivät sotkeudu: play() lopettaa nuotit
+    m.note_on(0, &lead, 60, 100);
+    m.play(None);
+    assert!(!m.playing());
+}
+
+#[test]
+fn a_gm_instrument_comes_from_a_one_note_song() {
+    // pieni MIDI: soitin 9 (kellopeli) kanavalla 1
+    let mut mid = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+    let body = [
+        0u8, 0xC0, 9, 0, 0x90, 72, 100, 0x83, 0x60, 0x80, 72, 0, 0, 0xFF, 0x2F, 0,
+    ];
+    mid.extend((body.len() as u32).to_be_bytes());
+    mid.extend(body);
+    let s = load_song(
+        "kello.mid",
+        &mid,
+        None,
+        &Banks::builtin(),
+        &SongOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(s.name, "kello");
+    assert_eq!(s.inst[0].wave, wave::SINE, "fm = sini kantajana");
+    assert!(s.inst[0].fm_index > 0.9);
+    assert_eq!(s.events.len(), 2);
+    assert_eq!(s.events[1].ms, 500);
+}
+
+fn one_note() -> Vec<u8> {
+    let mut mid = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+    let body = [
+        0u8, 0xFF, 0x06, 4, b'l', b'o', b'o', b'p', 0, 0x90, 60, 100, 0x83, 0x60, 0x80, 60, 0, 0,
+        0xFF, 0x2F, 0,
+    ];
+    mid.extend((body.len() as u32).to_be_bytes());
+    mid.extend(body);
+    mid
+}
+
+#[test]
+fn a_loop_marker_is_read() {
+    let s = load_song(
+        "a.mid",
+        &one_note(),
+        None,
+        &Banks::builtin(),
+        &SongOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(s.loop_ms, Some(0));
+}
+
+#[test]
+fn settings_errors_tell_the_line() {
+    let banks = Banks::builtin();
+    let load = |cfg: &str| {
+        load_song(
+            "a.mid",
+            &one_note(),
+            Some(cfg),
+            &banks,
+            &SongOptions::default(),
+        )
+    };
+    let e = load("[1]\nwave = saw\ncutoff = 5\n").unwrap_err();
+    assert_eq!(
+        e,
+        "a.mid.himmeli.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0"
+    );
+    let e = load("[song]\nbank = ei\n").unwrap_err();
+    assert!(
+        e.starts_with("a.mid.himmeli.cfg:2: [song] tuntematon bank = ei (on: scifi)"),
+        "{e}"
+    );
+    let e = load("[17]\n").unwrap_err();
+    assert!(e.contains("tuntematon osio [17]"), "{e}");
+    let e = load("[1]\nwave = saw\nwave = sine\n").unwrap_err();
+    assert!(e.contains(":3: [1] wave on jo rivillä 2"), "{e}");
+    let e = load("[1]\nleveys = 3\n").unwrap_err();
+    assert!(e.contains(":2: [1] tuntematon asetus leveys"), "{e}");
+    let e = load("[1 program 3]\nbank = scifi\n").unwrap_err();
+    assert!(e.contains("bank valitaan"), "{e}");
+    let e = load("[song]\nframe_events = 1\n").unwrap_err();
+    assert!(e.contains("frame_events tarvitsee ruututilan"), "{e}");
+    assert!(
+        load("[1]\nsync = 0.5\n")
+            .unwrap_err()
+            .contains("0 (ei) tai 1–16")
+    );
+    assert!(load("[3 program 49]\nattack = 1 # kommentti\n").is_ok());
+}
+
+#[test]
+fn a_broken_midi_is_an_error() {
+    let banks = Banks::builtin();
+    let opt = SongOptions::default();
+    assert!(
+        load_song("x.mid", b"RIFF", None, &banks, &opt)
+            .unwrap_err()
+            .contains("MThd puuttuu")
+    );
+    let mut mid = one_note();
+    mid.truncate(mid.len() - 6);
+    assert!(
+        load_song("x.mid", &mid, None, &banks, &opt)
+            .unwrap_err()
+            .contains("raita 1")
+    );
+}
+
+#[test]
+fn a_song_starts_from_a_point() {
+    let mut m = Mds::new(44100, 1);
+    m.play_from(Some(Arc::new(test_song())), 150);
+    assert_eq!(m.position_ms(), 150);
+    run(&mut m, 441);
+    assert_eq!(m.voices(), 0, "nuotit ennen kohtaa ohitetaan");
+    m.play_from(Some(Arc::new(test_song())), 100);
+    run(&mut m, 441);
+    assert_eq!(m.voices(), 1, "A4 alkaa kohdassa 100 ms");
+}
+
+#[test]
+fn sections_after_the_file_win() {
+    let banks = Banks::builtin();
+    let opt = SongOptions {
+        sections: vec![
+            (
+                "1".into(),
+                7,
+                vec![
+                    ("wave".into(), "saw".into()),
+                    ("Volume".into(), "0.5".into()),
+                ],
+            ),
+            ("song".into(), 8, vec![("reverb".into(), "0.3".into())]),
+        ],
+        ..Default::default()
+    };
+    let s = load_song(
+        "a.mid",
+        &one_note(),
+        Some("[1]\nwave = sine\nattack = 0.5\n"),
+        &banks,
+        &opt,
+    )
+    .unwrap();
+    assert_eq!(s.inst[0].wave, wave::SAW);
+    assert_eq!(s.inst[0].attack, 0.5);
+    assert_eq!(s.inst[0].volume, 0.5);
+    assert_eq!(s.reverb, 0.3);
+    let bad = SongOptions {
+        sections: vec![("1".into(), 9, vec![("leveys".into(), "2".into())])],
+        ..Default::default()
+    };
+    let e = load_song("a.mid", &one_note(), None, &banks, &bad).unwrap_err();
+    assert!(e.contains(":9: [1] tuntematon asetus leveys"), "{e}");
+}
+
+#[test]
+fn an_instrument_without_a_song() {
+    let banks = Banks::builtin();
+    let gm = midisidious::instrument(Some(9), false, None, &[], &banks, "x", 1).unwrap();
+    assert_eq!(gm.wave, wave::SINE, "glockenspiel is FM");
+    let keys = [
+        ("wave".to_string(), "saw".to_string()),
+        ("release".into(), "1.5".into()),
+    ];
+    let mine = midisidious::instrument(Some(9), false, None, &keys, &banks, "x", 1).unwrap();
+    assert_eq!((mine.wave, mine.release), (wave::SAW, 1.5));
+    let scifi =
+        midisidious::instrument(Some(0), false, Some("scifi"), &[], &banks, "x", 1).unwrap();
+    assert_ne!(
+        scifi,
+        midisidious::instrument(Some(0), false, None, &[], &banks, "x", 1).unwrap()
+    );
+    let kit = [("kit".to_string(), "orchestra".to_string())];
+    let drums = midisidious::instrument(None, true, None, &kit, &banks, "x", 1).unwrap();
+    assert_eq!(drums.wave, wave::DRUMS);
+    let e = midisidious::instrument(
+        None,
+        false,
+        None,
+        &[("cutoff".into(), "5".into())],
+        &banks,
+        "g.rlml",
+        7,
+    );
+    assert!(e.unwrap_err().starts_with("g.rlml:7: [1] cutoff = 5"));
+    let e = midisidious::instrument(None, false, Some("ei"), &[], &banks, "g.rlml", 7);
+    assert!(e.unwrap_err().contains("tuntematon äänipankki ei"));
+}

@@ -1,0 +1,139 @@
+//! Soitin ja kappale (midisidious.h: MusicInstrument, MusicSong, MusicEvent).
+//! Siirretty C-versiosta e30f60a.
+
+/// Soittimen aalto (MUS_*).
+pub mod wave {
+    pub const PULSE: u8 = 0;
+    pub const TRIANGLE: u8 = 1;
+    pub const SAW: u8 = 2;
+    pub const SINE: u8 = 3;
+    pub const NOISE: u8 = 4;
+    pub const DRUMS: u8 = 5;
+    pub const TABLE: u8 = 6;
+}
+
+/// Soittimen suodatin (MUS_FILTER_*).
+pub mod filter {
+    pub const NONE: u8 = 0;
+    pub const LOW: u8 = 1;
+    pub const HIGH: u8 = 2;
+    pub const BAND: u8 = 3;
+}
+
+/// Rumpusetti (MUS_KIT_*).
+pub mod kit {
+    pub const STANDARD: u8 = 0;
+    pub const ORCHESTRA: u8 = 1;
+}
+
+/// Tapahtuman laji (MEV_*).
+pub mod ev {
+    pub const OFF: u8 = 0;
+    pub const ON: u8 = 1;
+    pub const CC: u8 = 2;
+    pub const BEND: u8 = 3;
+    pub const PROGRAM: u8 = 4;
+}
+
+/// Kappaleen tapahtuma: ON/OFF: a = nuotti, b = voimakkuus; CC: a = ohjain, b = arvo;
+/// BEND: a, b = 14-bittinen arvo (lsb, msb); PROGRAM: a = indeksi `Song::prog`-listaan.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Event {
+    pub ms: u32,
+    pub kind: u8,
+    pub ch: u8,
+    pub a: u8,
+    pub b: u8,
+}
+
+/// Soitin. Kentät ja niiden merkitys ovat samat kuin C:n `MusicInstrument`issa.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Instrument {
+    pub wave: u8,
+    pub pw: f32,
+    pub attack: f32,
+    pub decay: f32,
+    pub sustain: f32,
+    pub release: f32,
+    pub volume: f32,
+    pub pan: f32,
+    pub vib_rate: f32,
+    pub vib_cents: f32,
+    pub transpose: i32,
+    pub pwm: f32,
+    pub pwm_rate: f32,
+    pub filter: u8,
+    pub cutoff: f32,
+    pub resonance: f32,
+    pub filter_key: f32,
+    pub filter_env: f32,
+    pub filter_decay: f32,
+    pub filter_vel: f32,
+    pub detune: f32,
+    pub sub: f32,
+    pub drive: f32,
+    pub ring: f32,
+    pub sync: f32,
+    pub sync_env: f32,
+    pub sync_decay: f32,
+    pub arp: f32,
+    pub glide: f32,
+    pub kit: u8,
+    pub tremolo: f32,
+    pub tremolo_rate: f32,
+    pub ring_mix: f32,
+    pub reverb: f32,
+    pub frame_off: u8,
+    pub fm_ratio: f32,
+    pub fm_index: f32,
+    pub fm_env: f32,
+    pub fm_decay: f32,
+    pub fm_vel: f32,
+    pub fm_feedback: f32,
+    pub filter_expr: f32,
+    pub vel_attack: f32,
+    pub vibrato_delay: f32,
+    pub vibrato_var: f32,
+    pub vibrato_tone: f32,
+    pub scoop: f32,
+    pub scoop_time: f32,
+    pub drift: f32,
+    pub spread: f32,
+    pub table: u8,
+    pub table2: u8,
+    pub morph: f32,
+    pub morph_env: f32,
+    pub morph_decay: f32,
+    pub sweep: u8,
+    pub mod_rate: f32,
+    pub mod_shape: u8,
+    pub morph_lfo: f32,
+    pub filter_lfo: f32,
+    pub unison: u8,
+    pub unison_detune: f32,
+    pub unison_width: f32,
+    pub noise: f32,
+}
+
+/// Kappale: tapahtumat ja soittimet.
+#[derive(Clone, Debug, Default)]
+pub struct Song {
+    pub name: String,
+    pub events: Vec<Event>,
+    pub length_ms: u32,
+    pub volume: f32,
+    /// MIDI-kanavittain kappaleen alussa
+    pub inst: [Instrument; 16],
+    /// dB: alataajuuksien korostus (low shelf, 100 Hz), 0 = ei
+    pub bass: f32,
+    /// soitinvaihtojen (`ev::PROGRAM`) soittimet
+    pub prog: Vec<Instrument>,
+    /// 0..1: master-kaiun määrä (0 = pois)
+    pub reverb: f32,
+    pub room: f32,
+    pub damping: f32,
+    /// Hz: ruututila (0 = pois)
+    pub frame_rate: f32,
+    /// ms: silmukan alku `loop`-merkistä (MIDI marker), jos kappaleessa on sellainen
+    pub loop_ms: Option<u32>,
+}
