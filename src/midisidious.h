@@ -34,6 +34,9 @@
 #ifndef MDS_WAVETABLE
 #define MDS_WAVETABLE 1            /* wavetable-aallot (noin 280 kt staattisina, jaettu); 0 = saha */
 #endif
+#ifndef MDS_FAST_MATH
+#define MDS_FAST_MATH 1            /* joka näytteen sini, tanh ja 2^x taulukoista (12 kt, ero kuulumaton); 0 = libm */
+#endif
 #define MDS_WT_TABLES 34           /* vokaalit a e i o u, urut: principal, flute, plenum, drawbar, reed;
                                       PPG-sarjat (6 aaltoa): digi, metal, glass, pulse */
 #define MDS_WT_LEVELS 16           /* puolen oktaavin välein kaistarajatut tasot (A0:sta ylöspäin) */
@@ -164,6 +167,8 @@ typedef struct {
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
     float    p0;                             /* rummun uudelleenlyönti: taso, josta nousu alkaa */
+    float    pk_key, pk_l2;                  /* välimuisti: peak ja log2(lattia / peak) (rummun verho) */
+    float    sw_f0, sw_f1, sw_l2;            /* välimuisti: f0, f1 ja log2(f1 / f0) (pudottava sävel) */
     const int16_t *wta, *wtb, *wtc, *wtd;    /* wavetable: aalto 1 tasot l, l+1; aalto 2 tasot l, l+1 */
     float    wga, wgb, wgc, wgd;             /* ja niiden kertoimet */
     float    wt_lf, wt_m;                    /* tasojen välinen ja aaltojen välinen sekoitus */
@@ -184,6 +189,7 @@ typedef struct {
 
 typedef struct {
     int      rate;
+    float    inv_rate;                       /* 1 / rate: joka näytteen jakolaskut kertolaskuiksi */
     uint32_t rng;
     MdsVoice v[MDS_VOICES];
     const MusicSong *song;

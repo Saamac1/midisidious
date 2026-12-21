@@ -76,6 +76,13 @@ Saman nuotin uusinta samalla kanavalla häivyttää edellisen äänen 5 ms:ssa j
 aloittaa uuden omaan ääneensä. Soittimen tai rumpusetin voi mykistää
 asetuksella `volume = 0`.
 
+Joka näytteen sini, tanh ja 2^x (oskillaattorit, LFO:t, saturaatio, rumpujen
+verhot ja pudottavat sävelet, glide) lasketaan taulukoista lineaarisella
+interpoloinnilla (`MDS_FAST_MATH`, 12 kt). Ero tarkkaan libm-laskentaan on
+kuulumaton; `-DMDS_FAST_MATH=0` käyttää libm:ää, ja `make test` vertaa
+molempia (`tests/test_fastmath.py`). Suodinkertoimet, wavetablet ja panorointi
+lasketaan aina tarkasti.
+
 Rummut: setin osilla on omat paikkansa stereokuvassa kanavan panoroinnin
 ympärillä (hi-hat vasemmalla, ride ja konserttisymbaalit oikealla, tomit ja
 patarummut sävelkorkeuden mukaan). Patarummussa on kalvon viisi osasäveltä
