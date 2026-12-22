@@ -97,40 +97,36 @@ int main(int argc, char **argv)
     for (int i = 0; i < 6; i++) hit((uint32_t)(i * 350), a, 104, 100);
     err |= end(d, "2-kolikko-toisto");
 
-    for (int k = 0; k < 2; k++) {                    /* miekka: terät yhteen, terä liukuu; b kirkkaampi ja pidempi */
-        int up = k ? 5 : 0;
-        begin(.2f);
-        a = inst(MUS_MAT_BLADE, k ? 2.6f : 1.8f, 1, .27f, .4f, .12f, 1);
-        b = inst(MUS_MAT_BLADE, k ? 2.2f : 1.4f, 1, .41f, .4f, .08f, .8f);
-        c = rub(MUS_MAT_BLADE, .7f, 1, 900, .8f, .03f, .3f, .3f);
-        song.inst[c].noise = .01f;
-        hit(0, a, 86 + up, 120); hit(9, b, 91 + up, 110);
-        hit(900, b, 91 + up, 120); hit(906, a, 86 + up, 105);
-        hold(930, 380, c, 93 + up, 100);
-        err |= end(d, k ? "3-miekka-b" : "3-miekka-a");
-    }
+    /* miekka: terät yhteen, terä liukuu */
+    begin(.2f);
+    a = inst(MUS_MAT_BLADE, 1.8f, 1, .27f, .4f, .12f, 1);
+    b = inst(MUS_MAT_BLADE, 1.4f, 1, .41f, .4f, .08f, .8f);
+    c = rub(MUS_MAT_BLADE, .7f, 1, 900, .8f, .03f, .3f, .3f);
+    song.inst[c].noise = .01f;
+    hit(0, a, 86, 120); hit(9, b, 91, 110);
+    hit(900, b, 91, 120); hit(906, a, 86, 105);
+    hold(930, 380, c, 93, 100);
+    err |= end(d, "3-miekka");
 
-    for (int k = 0; k < 2; k++) {                    /* arkku: salpa, kuiva narina, kansi; b korkeampi ja tiheämpi */
-        begin(.15f);
-        a = inst(MUS_MAT_BAR, .12f, .95f, .4f, .5f, .3f, .5f);
-        b = rub(MUS_MAT_PLANK, k ? .018f : .028f, .95f, k ? 60 : 42, .9f, .12f, .03f, 1.3f);
-        song.inst[b].reverb = 0; song.inst[b].noise = 0;
-        c = inst(MUS_MAT_PLANK, .3f, .35f, .3f, .3f, .15f, 1.3f);
-        hit(0, a, 79, 100); hit(70, a, 74, 80); hit(75, c, 50, 50);
-        hold(330, 1050, b, k ? 88 : 80, 105);
-        hit(1450, c, 40, 120); hit(1540, c, 43, 55); hit(1545, a, 72, 45);
-        err |= end(d, k ? "4-arkku-b" : "4-arkku-a");
-    }
+    /* arkku: salpa, kuiva narina, kansi */
+    begin(.15f);
+    a = inst(MUS_MAT_BAR, .12f, .95f, .4f, .5f, .3f, .5f);
+    b = rub(MUS_MAT_PLANK, .028f, .95f, 42, .9f, .12f, .03f, 1.3f);
+    song.inst[b].reverb = 0; song.inst[b].noise = 0;
+    c = inst(MUS_MAT_PLANK, .3f, .35f, .3f, .3f, .15f, 1.3f);
+    hit(0, a, 79, 100); hit(70, a, 74, 80); hit(75, c, 50, 50);
+    hold(330, 1050, b, 80, 105);
+    hit(1450, c, 40, 120); hit(1540, c, 43, 55); hit(1545, a, 72, 45);
+    err |= end(d, "4-arkku");
 
-    for (int k = 0; k < 2; k++) {                    /* ovi: kaksi kuivaa narinaa ja kiinni; b korkeampi ja tiheämpi */
-        begin(.15f);
-        a = rub(MUS_MAT_PLANK, k ? .016f : .025f, .95f, k ? 110 : 75, 1, .2f, .03f, 1);
-        song.inst[a].reverb = 0; song.inst[a].noise = 0;
-        c = inst(MUS_MAT_PLANK, .4f, .3f, .35f, .2f, .12f, 1.6f);
-        hold(0, 900, a, k ? 92 : 85, 90); hold(1050, 1100, a, k ? 89 : 82, 110);
-        hit(2350, c, 36, 125); hit(2375, c, 43, 80);
-        err |= end(d, k ? "5-ovi-b" : "5-ovi-a");
-    }
+    /* ovi: kaksi kuivaa narinaa ja kiinni */
+    begin(.15f);
+    a = rub(MUS_MAT_PLANK, .025f, .95f, 75, 1, .2f, .03f, 1);
+    song.inst[a].reverb = 0; song.inst[a].noise = 0;
+    c = inst(MUS_MAT_PLANK, .4f, .3f, .35f, .2f, .12f, 1.6f);
+    hold(0, 900, a, 85, 90); hold(1050, 1100, a, 82, 110);
+    hit(2350, c, 36, 125); hit(2375, c, 43, 80);
+    err |= end(d, "5-ovi");
 
     begin(.3f);                                      /* laivan kello: kaksi parilyöntiä */
     a = inst(MUS_MAT_BELL, 5, .75f, .3f, .1f, .03f, 1);
