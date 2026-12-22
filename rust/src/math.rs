@@ -21,6 +21,8 @@ const TANH_MAX: f32 = 6.0;
 /// log2(ENV_FLOOR): powf(ENV_FLOOR, k) = exp2(LOG2_FLOOR · k)
 pub(crate) const LOG2_FLOOR: f32 = -9.9657843;
 
+pub(crate) const ENV_FLOOR: f32 = 0.001;
+
 struct Lut {
     sin: [f32; LUT_N + 1],
     tanh: [f32; LUT_N + 1],

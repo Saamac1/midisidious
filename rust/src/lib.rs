@@ -19,7 +19,7 @@
 //! }
 //! ```
 //!
-//! Siirretty C-versiosta: e30f60a (ks. README.md).
+//! Siirretty C-versiosta: d78e251 (ks. README.md).
 
 // Vakiot ja laskut ovat samat kuin C:ssä (3.14159265358979f, 1.41421f …), jotta tulos pysyy samana.
 #![allow(
@@ -27,6 +27,8 @@
     clippy::excessive_precision,
     clippy::manual_clamp,
     clippy::manual_is_multiple_of,
+    clippy::manual_range_contains,
+    clippy::needless_range_loop,
     clippy::type_complexity,
     clippy::too_many_arguments
 )]
@@ -36,12 +38,13 @@ mod gm;
 mod inst;
 mod math;
 mod mds;
+mod phys;
 mod smf;
 mod wavetable;
 
 pub use cfg::{Banks, SongOptions, instrument, load_song};
-pub use inst::{Event, Instrument, Song, ev, filter, kit, wave};
-pub use mds::{Mds, VOICES};
+pub use inst::{Event, Instrument, Song, ev, filter, kit, material, wave};
+pub use mds::{Mds, STRINGS, VOICES};
 
 /// C-version commit, josta tämä on siirretty.
-pub const PORTED_FROM: &str = "e30f60a";
+pub const PORTED_FROM: &str = "d78e251";

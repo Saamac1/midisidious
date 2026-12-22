@@ -7,11 +7,14 @@
 
 use crate::inst::{Instrument, Song, ev, filter as mf, kit as mk, wave as mw};
 use crate::math::*;
+use crate::phys::{self, MODES, STRING_LEN};
 use crate::wavetable::{self, WT_F0, WT_LEVELS, WT_N, WT_TABLES, Wavetables};
 use std::sync::Arc;
 
 /// Samanaikaiset äänet oletuksena (C: MDS_VOICES).
 pub const VOICES: usize = 40;
+/// Samanaikaiset kielet enintään (C: MDS_STRINGS), 8 kt kukin.
+pub const STRINGS: usize = 32;
 const ARP_NOTES: usize = 8;
 const REVERB_MAX_RATE: i32 = 48000;
 const RV_SIZE: usize = 27800;
@@ -23,10 +26,11 @@ const W_SQUARE: u8 = 2;
 const W_SAW: u8 = 3;
 const W_NOISE: u8 = 4;
 const W_TABLE: u8 = 5;
+const W_MODAL: u8 = 6;
+const W_STRING: u8 = 7;
 
-const ENV_FLOOR: f32 = 0.001;
 const RETRIG_FADE: f32 = 0.005;
-const FILTER_STEP: u32 = 32;
+pub(crate) const FILTER_STEP: u32 = 32;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Voice {
@@ -41,7 +45,7 @@ pub(crate) struct Voice {
     f0: f32,
     f1: f32,
     fdur: f32,
-    fbase: f32,
+    pub(crate) fbase: f32,
     lfo_rate: f32,
     lfo_depth: f32,
     ph: f32,
@@ -52,15 +56,15 @@ pub(crate) struct Voice {
     ph2: f32,
     det: f32,
     peak: f32,
-    attack: f32,
+    pub(crate) attack: f32,
     decay: f32,
-    sustain: f32,
+    pub(crate) sustain: f32,
     release: f32,
     vel: f32,
     pub(crate) env: f32,
     k_dec: f32,
     k_rel: f32,
-    stage: u8,
+    pub(crate) stage: u8,
     ftype: u8,
     fc_base: f32,
     fc_env: f32,
@@ -148,10 +152,48 @@ pub(crate) struct Voice {
     dr_b: f32,
     dr_mul: f32,
     dr_k: i32,
+    // modaalisynteesi ja kielen koppa: y = c1·y1 + c2·y2 + g·heräte
+    pub(crate) nmode: u8,
+    pub(crate) material: u8,
+    pub(crate) md_c1: [f32; MODES],
+    pub(crate) md_c2: [f32; MODES],
+    pub(crate) md_g: [f32; MODES],
+    pub(crate) md_y1: [f32; MODES],
+    pub(crate) md_y2: [f32; MODES],
+    pub(crate) md_amp: [f32; MODES],
+    pub(crate) md_tune: [f32; MODES],
+    pub(crate) md_f: f32,
+    pub(crate) md_t60: f32,
+    pub(crate) ex_n: u32,
+    pub(crate) ex_len: u32,
+    pub(crate) ex_next: u32,
+    pub(crate) ex_amp: f32,
+    pub(crate) ex_noise: f32,
+    pub(crate) nz: f32,
+    pub(crate) creak: f32,
+    pub(crate) creak_var: f32,
+    pub(crate) creak_a: f32,
+    pub(crate) creak_b: f32,
+    /// kielen viivelinja 1.., 0 = ei linjaa
+    line: u8,
+    pub(crate) ks_pos: u32,
+    pub(crate) ks_len: u32,
+    pub(crate) ks_g: f32,
+    pub(crate) ks_s: f32,
+    pub(crate) ks_c: f32,
+    pub(crate) ks_x1: f32,
+    pub(crate) ks_ax: f32,
+    pub(crate) ks_ay: f32,
+    pub(crate) ks_damp: f32,
+    pub(crate) ks_body: f32,
+    pub(crate) ks_stiff: f32,
+    pub(crate) ks_d: f32,
+    pub(crate) ks_dx: [f32; 4],
+    pub(crate) ks_dy: [f32; 4],
     pub(crate) gl: f32,
     pub(crate) gr: f32,
     pub(crate) n: u32,
-    len: u32,
+    pub(crate) len: u32,
     rel_n: u32,
 }
 
@@ -200,6 +242,8 @@ pub struct Mds {
     dcomp: u8,
     rvcc: [f32; 16],
     rv: Reverb,
+    /// kielten viivelinjat, STRING_LEN kukin
+    lines: Vec<f32>,
     frame_len: f32,
     frame_acc: f32,
     wt: Arc<Wavetables>,
@@ -210,7 +254,7 @@ pub struct Mds {
 
 // ---- apufunktiot ----------------------------------------------------------------------
 #[inline]
-fn rnd(rng: &mut u32) -> f32 {
+pub(crate) fn rnd(rng: &mut u32) -> f32 {
     let mut x = *rng;
     x ^= x << 13;
     x ^= x >> 17;
@@ -220,7 +264,7 @@ fn rnd(rng: &mut u32) -> f32 {
 }
 
 /// kerroin, jolla taso putoaa ENV_FLOOR:iin sec sekunnissa (0 = heti)
-fn exp_coef(sec: f32, rate: i32) -> f32 {
+pub(crate) fn exp_coef(sec: f32, rate: i32) -> f32 {
     if sec > 0.0 {
         (ENV_FLOOR.ln() / (sec * rate as f32)).exp()
     } else {
@@ -487,6 +531,7 @@ fn voice_sample(
     rate: i32,
     inv_rate: f32,
     expr: f32,
+    lines: &mut [f32],
     v: &mut Voice,
 ) -> f32 {
     let t = v.n as f32 * inv_rate;
@@ -534,6 +579,17 @@ fn voice_sample(
     let mut x;
     if v.wave == W_NOISE {
         x = rnd(rng) * 2.0 - 1.0;
+    } else if v.wave == W_MODAL {
+        if v.lfo_depth > 0.0 {
+            f += v.lfo_depth * vib_lfo(v, mt);
+        }
+        x = phys::modal_sample(rng, rate, inv_rate, v, f);
+    } else if v.wave == W_STRING {
+        if v.lfo_depth > 0.0 {
+            f += v.lfo_depth * vib_lfo(v, mt);
+        }
+        let o = (v.line as usize - 1) * STRING_LEN;
+        x = phys::string_sample(rate, &mut lines[o..o + STRING_LEN], v, f);
     } else {
         if v.perc != 0 && v.f1 > 0.0 {
             if v.sw_f0 != v.f0 || v.sw_f1 != v.f1 {
@@ -790,12 +846,20 @@ impl Mds {
             dcomp: 0,
             rvcc: [0.0; 16],
             rv: Reverb::new(),
+            lines: vec![0.0; voices.clamp(1, STRINGS) * STRING_LEN],
             frame_len: 0.0,
             frame_acc: 0.0,
             wt: wavetable::tables(rate),
             looping: None,
             free: false,
         }
+    }
+
+    /// Rajaa samanaikaiset kielet (`wave = string`) muistin säästämiseksi: 8 kt kukin, oletus
+    /// `STRINGS` tai äänten määrä. Kutsutaan ennen soittoa.
+    pub fn with_strings(mut self, strings: usize) -> Mds {
+        self.lines = vec![0.0; strings.clamp(1, 255) * STRING_LEN];
+        self
     }
 
     pub fn rate(&self) -> i32 {
@@ -851,6 +915,56 @@ impl Mds {
         v.frames = 0;
         v.tq = 0.0;
         v.fedge = 1;
+    }
+
+    /// kuinka paljon kielestä on jäljellä
+    fn voice_level(&self, v: &Voice) -> f32 {
+        v.env * v.vel * exp2_fast(LOG2_FLOOR * v.n as f32 * self.inv_rate / v.md_t60)
+    }
+
+    /// Vapaa viivelinja (1..); jos linjat loppuvat, hiljaisin kieli antaa omansa.
+    fn string_line(&mut self, own: usize) -> u8 {
+        let lines = self.lines.len() / STRING_LEN;
+        let mut used = [false; 256];
+        let mut best = None;
+        let mut lvl = 0.0f32;
+        for (i, v) in self.v.iter().enumerate() {
+            if i == own || v.active == 0 || v.line == 0 {
+                continue;
+            }
+            used[v.line as usize] = true;
+            let l = self.voice_level(v);
+            if best.is_none() || l < lvl {
+                best = Some(i);
+                lvl = l;
+            }
+        }
+        if let Some(k) = (1..=lines).find(|k| !used[*k]) {
+            return k as u8;
+        }
+        let b = &mut self.v[best.unwrap_or(0)];
+        b.active = 0;
+        b.line
+    }
+
+    fn string_on(&mut self, i: usize, inn: &Instrument, vel: f32, t60: f32) {
+        let line = self.string_line(i);
+        let v = &mut self.v[i];
+        v.line = line;
+        let ch = v.ch as usize;
+        let f = v.f0 * self.bend[ch] * self.tune[ch];
+        let o = (line as usize - 1) * STRING_LEN;
+        phys::string_on(
+            &mut self.rng,
+            self.rate,
+            self.inv_rate,
+            &mut self.lines[o..o + STRING_LEN],
+            v,
+            inn,
+            vel,
+            t60,
+            f,
+        );
     }
 
     // ---- rummut ---------------------------------------------------------------------
@@ -1125,7 +1239,7 @@ impl Mds {
 
     // ---- MIDI-tapahtumat --------------------------------------------------------------
     /// unison: nuotti soi n äänellä, vireet tasaisesti ±unison_detune/2, paikat leveyden yli
-    fn unison(&mut self, vi: usize, inn: &Instrument, pan: f32) {
+    fn unison(&mut self, vi: usize, inn: &Instrument, pan: f32, vel: f32) {
         let n = if inn.unison > 7 { 7 } else { inn.unison } as i32;
         let g = 1.0 / (n as f32).sqrt();
         self.v[vi].vel *= g;
@@ -1140,11 +1254,18 @@ impl Mds {
             };
             let x = 2.0 * u as f32 / (n - 1) as f32 - 1.0;
             let r = (0.5 * inn.unison_detune * x / 1200.0).exp2();
-            let r1 = self.rnd();
             let wv = &mut self.v[w];
+            if u > 0 {
+                wv.line = 0;
+            }
             wv.f0 *= r;
             wv.fbase *= r;
             wv.lfo_depth *= r;
+            if wv.wave == W_STRING {
+                self.string_on(w, inn, vel, inn.decay);
+            }
+            let r1 = self.rnd();
+            let wv = &mut self.v[w];
             wv.ph = r1;
             if wv.det > 1.0 {
                 let r2 = rnd(&mut self.rng);
@@ -1236,6 +1357,12 @@ impl Mds {
                 v.wt_mdec = inn.morph_decay;
                 v.wt_sweep = inn.sweep;
             }
+            if inn.wave == mw::MODAL {
+                v.wave = W_MODAL;
+            }
+            if inn.wave == mw::STRING {
+                v.wave = W_STRING;
+            }
             v.pw = inn.pw;
             v.pwm = inn.pwm;
             v.pwm_rate = inn.pwm_rate;
@@ -1261,6 +1388,16 @@ impl Mds {
             v.transpose = inn.transpose as i8;
             v.fbase = note_hz(note + inn.transpose);
             v.f0 = v.fbase;
+        }
+        if inn.wave == mw::MODAL {
+            let v = &mut self.v[i];
+            phys::modal_on(&mut self.rng, rate, self.inv_rate, v, &inn, vel);
+        }
+        if inn.wave == mw::STRING {
+            self.string_on(i, &inn, vel, inn.decay);
+        }
+        {
+            let v = &mut self.v[i];
             if inn.arp > 0.0 {
                 v.arp = 1;
                 v.arp_note = note as u8;
@@ -1273,7 +1410,9 @@ impl Mds {
         self.last_f[ch] = self.v[i].fbase;
         {
             let v = &mut self.v[i];
-            v.sub = inn.sub;
+            if inn.wave < mw::MODAL {
+                v.sub = inn.sub;
+            }
             if inn.drive > 0.0 {
                 v.drive = 1.0 + 9.0 * inn.drive;
                 v.dnorm = 1.0 / tanh_fast(v.drive);
@@ -1290,6 +1429,7 @@ impl Mds {
             }
             if (inn.fm_index > 0.0 || inn.fm_env != 0.0 || inn.fm_vel > 0.0)
                 && inn.wave != mw::NOISE
+                && inn.wave < mw::MODAL
             {
                 v.fm = 1;
                 v.fm_ratio = if inn.fm_ratio > 0.0 {
@@ -1343,7 +1483,9 @@ impl Mds {
         }
         {
             let v = &mut self.v[i];
-            v.noise = inn.noise;
+            if inn.wave < mw::MODAL {
+                v.noise = inn.noise;
+            }
             if inn.scoop > 0.0 && inn.wave != mw::NOISE {
                 v.scoop_oct = -inn.scoop / 1200.0;
                 v.scoop_t = if inn.scoop_time > 0.0 {
@@ -1371,7 +1513,7 @@ impl Mds {
             let f = v.fbase * 4.0;
             biquad_set(&mut v.flt, F_BAND, f, 1.5, rate);
         }
-        if inn.detune > 0.0 && inn.wave != mw::NOISE {
+        if inn.detune > 0.0 && inn.wave != mw::NOISE && inn.wave < mw::MODAL {
             self.v[i].det = 2.0f32.powf(inn.detune / 2400.0);
             let a = self.rnd();
             self.v[i].ph2 = a;
@@ -1392,8 +1534,20 @@ impl Mds {
             pan += inn.spread * (2.0 * a - 1.0);
         }
         set_pan(&mut self.v[i], pan);
-        if inn.unison > 1 && self.v[i].arp == 0 {
-            self.unison(i, &inn, pan);
+        let proto = self.v[i];
+        if inn.unison > 1 && proto.arp == 0 {
+            self.unison(i, &inn, pan, vel);
+        }
+        if inn.octave > 0.0 && proto.wave == W_STRING && proto.arp == 0 {
+            let w = self.alloc_voice();
+            let v = &mut self.v[w];
+            *v = proto;
+            v.line = 0;
+            v.f0 *= 2.0;
+            v.fbase *= 2.0;
+            v.lfo_depth *= 2.0;
+            v.vel *= inn.octave;
+            self.string_on(w, &inn, vel, 0.7 * inn.decay);
         }
     }
 
@@ -1834,8 +1988,15 @@ impl Mds {
                     continue;
                 }
             }
-            let x = voice_sample(wt, &mut self.rng, rate, inv_rate, self.expr[ch], v)
-                * self.vol[ch]
+            let x = voice_sample(
+                wt,
+                &mut self.rng,
+                rate,
+                inv_rate,
+                self.expr[ch],
+                &mut self.lines,
+                v,
+            ) * self.vol[ch]
                 * self.expr[ch];
             if SPLIT {
                 let g = self.gain * volume;

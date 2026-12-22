@@ -158,7 +158,7 @@ setin (49 = orkesterisetti, muut = vakiosetti).
 
 ### Äänipankit
 
-GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` koko kappaleelle,
+GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` (tai `fantasy`, `chiptune`) koko kappaleelle,
 `[N] bank = scifi` yhdelle kanavalle tai `render.py --bank scifi`. Pankki on samaa
 INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFAULT]` ja
 `[program P]`. Pankin `[DEFAULT]` on sen soittimien yhteinen pohja: soitin, jota pankissa ei
@@ -177,6 +177,27 @@ Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen os
 - orkesteri avaruudessa: lasipiano (1), metalliurut (20), sub-dronebassot (39–40),
   tummat jousidronet (41–45, 49–50), pisarat ja lasiharppu (46–47), avaruuskuoro (53),
   syntikkavaski (57–61), lasipuhaltimet (69–73)
+
+**fantasy** (`tools/banks/fantasy.cfg`): keskiajan ja renessanssin soittimia, 72 kpl. GM-numero on lähin
+nykysoitin, joten tavallinen kappale vaihtuu suoraan vanhoille soittimille:
+
+- näppäillyt: luuttu (25), sitoli (26), vihuela (27), kantele (28), psalttari (46), goottilainen harppu (47),
+  tromba marina (105), oud (106), gittern (107), jouhikantele (108), lyyra (109); bassot teorbi (33) ja bassoluuttu (34)
+- vasarat ja koskettimet: dulcimer (1), hakkapelit (2), clavicytherium (7), klavikordi (8), santuuri (16)
+- jouset: rebec (41), fiideli (42), gambat (43–44, 49–50), jouhikko (45), kansanviulu (111), kampiliira (22)
+- puhaltimet: traverso (74), nokkahuilu (75), luuhuilu (78), gemshorn (80), skalmeija (69), pommeri (70),
+  dulciaani (71), krummhorn (72), säkkipilli (110), sinkki (60), busine (57), sackbut (58), serpentti (59)
+- urut ja laulu: portatiivi (17), positiivi (18), regaali (19), blockwerk (20), munkit (53–54), nunnat (55)
+- kellot ja rummut: kirkonkello (15), cymbala (10), tiu'ut (113), alasin (115), nakkarat (48), sotarumpu (117)
+
+**chiptune** (`tools/banks/chiptune.cfg`): C64:n, NESin ja Game Boyn sointi kaikille 128 soittimelle: pulssi, PWM,
+kolmio, saha, kohina, SID-suodatin, rengasmodulaatio ja sync. Osa padeista ja jousista soittaa soinnun
+arpeggiona. `frame_rate = 50` lisää soittorutiinin porrastuksen. Soittimet 7, 10, 13, 25, 31, 33–35 ja 47 ovat
+täsmälleen ne, jotka olivat GM-oletuksina ennen kieli- ja modaalisynteesiä.
+
+GM-oletuksista cembalo (7), nailonkitara (25), distortion (31), bassot 33–35 ja harppu (47) ovat näpättyjä
+kieliä, ja kellopeli (10) ja marimba (13) modaalisynteesiä. Jos asetus vaihtaa niiden `wave`-aallon, näppäyksen
+kohina jää pois.
 
 ### Asetustiedosto
 
@@ -306,6 +327,12 @@ kit = orchestra
 | `filter_lfo` | -4–4 oktaavia: LFO avaa ja sulkee suodatinta (tarvitsee `filter`in) |
 | `unison`, `unison_detune`, `unison_width` | 1–7 ääntä nuottia kohden, vireet tasaisesti ±`unison_detune`/2 senttiä (0–100), stereoleveys 0–1; teho ennallaan. Jokainen ääni vie äänipaikan (40) |
 | `noise` | 0–1: kohinaa ennen suodatinta (tuuli, suhina, puhallus); 1 ≈ aallon tasoinen |
+| `wave = modal`, `material` | isku soittaa kappaleen ominaisvärähtelyt (4–12 resonaattoria). `bell`, `bar` (kellopeli), `coin`, `blade`, `wood` (marimba), `plank` (ovi, arkku), `glass`, `stone`. `decay` on pisimmän soinnin kesto (s) ja `noise` iskun rahina; `sustain`, `detune`, FM ja sync eivät vaikuta |
+| `strike`, `hardness` | 0–0,5: iskukohta reunasta keskelle; 0–1: pehmeä nuija … kova metalli |
+| `scatter` | 0–1: joka isku vähän eri paikkaan ja vireeseen, joten toisto ei kuulosta kopiolta |
+| `creak`, `creak_var` | hankaus: nykäyksiä sekunnissa (0–2000, 0 = yksi isku) niin kauan kuin nuotti soi, ja niiden epätasaisuus 0–1. Noin 20–80 narisee, satoja kirskuu |
+| `wave = string` | näppäilty kieli (Karplus–Strong). `decay` on perussävelen kesto (s), `strike` näppäilykohta (0,03 lähellä tallaa … 0,5 keskeltä), `hardness` kynnen terävyys, `noise` kohinan osuus näppäyksessä, `scatter` kohdan vaihtelu, `release` sammutus. `unison = 2` antaa parikielet. `sustain`, `detune`, `sub`, FM ja sync eivät vaikuta; `drive` ja suodatin toimivat. Kieliä soi yhtä aikaa enintään 32 (`MDS_STRINGS`, 8 kt kukin); parikieli ja oktaavikieli vievät kumpikin omansa |
+| `damp`, `body`, `stiff`, `octave` | kieli, kaikki 0–1: ylä-äänten vaimeneminen (0 teräs … 1 suoli), kaikukopan resonanssit (luuttu, kitara) ja jäykkyys (ylä-äänet hieman yläkanttiin: cembalo, teräskielet) sekä oktaavia ylempänä soivan toisen kielen taso (cembalon 4'-äänikerta) |
 | `drift` | senttejä (0–50): vire vaeltaa hitaasti ja satunnaisesti (0,6–1,4 Hz) nuoteittain, kuten jousiryhmän soittajien vireet |
 | `spread` | 0–1: jokainen nuotti saa satunnaisen stereosijainnin panoroinnin ±spread ympäriltä: ryhmä levittyy |
 | `scoop`, `scoop_time` | senttejä (0–100): sävel alkaa alakanttiin ja nousee paikalleen ajassa `scoop_time` (0–1 s, oletus 0,05) |

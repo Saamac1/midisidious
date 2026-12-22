@@ -1,7 +1,7 @@
 //! Rajapinta: soitto, hiljennys, silmukka, yksittäiset nuotit ja asetusten virheet.
 
 use midisidious::{
-    Banks, Event, Instrument, Mds, Song, SongOptions, ev, instrument, load_song, wave,
+    Banks, Event, Instrument, Mds, Song, SongOptions, ev, instrument, load_song, material, wave,
 };
 use std::sync::Arc;
 
@@ -137,8 +137,8 @@ fn a_gm_instrument_comes_from_a_one_note_song() {
     )
     .unwrap();
     assert_eq!(s.name, "kello");
-    assert_eq!(s.inst[0].wave, wave::SINE, "fm = sini kantajana");
-    assert!(s.inst[0].fm_index > 0.9);
+    assert_eq!(s.inst[0].wave, wave::MODAL, "kellopeli on metallitanko");
+    assert_eq!(s.inst[0].material, material::BAR);
     assert_eq!(s.events.len(), 2);
     assert_eq!(s.events[1].ms, 500);
 }
@@ -186,7 +186,9 @@ fn settings_errors_tell_the_line() {
     );
     let e = load("[song]\nbank = ei\n").unwrap_err();
     assert!(
-        e.starts_with("a.mid.himmeli.cfg:2: [song] tuntematon bank = ei (on: scifi)"),
+        e.starts_with(
+            "a.mid.himmeli.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, scifi)"
+        ),
         "{e}"
     );
     let e = load("[17]\n").unwrap_err();
@@ -278,7 +280,15 @@ fn sections_after_the_file_win() {
 fn an_instrument_without_a_song() {
     let banks = Banks::builtin();
     let gm = midisidious::instrument(Some(9), false, None, &[], &banks, "x", 1).unwrap();
-    assert_eq!(gm.wave, wave::SINE, "glockenspiel is FM");
+    assert_eq!(gm.wave, wave::MODAL, "glockenspiel is a metal bar");
+    let old =
+        midisidious::instrument(Some(9), false, Some("chiptune"), &[], &banks, "x", 1).unwrap();
+    assert_eq!(old.wave, wave::SINE, "the FM glockenspiel lives on");
+    let harp = midisidious::instrument(Some(46), false, None, &[], &banks, "x", 1).unwrap();
+    assert!(harp.wave == wave::STRING && harp.noise > 0.0);
+    let keys = [("wave".to_string(), "triangle".to_string())];
+    let tri = midisidious::instrument(Some(46), false, None, &keys, &banks, "x", 1).unwrap();
+    assert_eq!(tri.noise, 0.0, "a pluck's noise stays with the string");
     let keys = [
         ("wave".to_string(), "saw".to_string()),
         ("release".into(), "1.5".into()),
@@ -388,4 +398,28 @@ fn between_draws_only_what_differs() {
     });
     assert_eq!(n, 1);
     assert!((m.release - 0.4).abs() < 1e-6 && m.wave == lo.wave && m.decay == lo.decay);
+}
+
+/// Kielet: vähän linjoja riittää (hiljaisin väistyy), ja syvä viritys pysyy vakaana.
+#[test]
+fn strings_share_their_lines() {
+    let banks = Banks::builtin();
+    let harp = instrument(Some(46), false, None, &[], &banks, "x", 1).unwrap();
+    let mut m = Mds::without_reverb(44100, 3, 12).with_strings(4);
+    for n in 0..10 {
+        m.note_on(0, &harp, 50 + n, 100);
+        m.sample(&mut 0.0, &mut 0.0);
+    }
+    assert_eq!(m.voices(), 4);
+    m.start_free();
+    m.note_on(0, &harp, 84, 100);
+    let mut peak = 0.0f32;
+    for i in 0..44100 {
+        m.tune(0, -48.0 * i as f32 / 44100.0);
+        let (mut l, mut r) = (0.0, 0.0);
+        m.sample(&mut l, &mut r);
+        assert!(l.is_finite() && r.is_finite());
+        peak = peak.max(l.abs());
+    }
+    assert!(peak > 0.05 && peak < 3.0, "{peak}");
 }

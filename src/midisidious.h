@@ -8,6 +8,7 @@
  * saturaatio, 2-operaattorinen FM (myös SID-aaltoihin), wavetable (kuoron
  * vokaalit ja urkurekisterit, kaistarajatut oktaavitasot), SID-temput
  * (rengasmodulaatio, hard sync, arpeggio, glide),
+ * näpätyt kielet (Karplus–Strong), modaalisynteesi (kellot, puu, metalli, narina),
  * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
  * (patarummut), master-kaiku, ruututila (SID-tyyliset porrastetut
  * modulaatiot), eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi,
@@ -44,7 +45,14 @@
 #define MDS_RV_SIZE 27800          /* Freeverb: 2 × (8 kampaa + 4 all-passia) 48 kHz:llä */
 
 enum { MEV_OFF, MEV_ON, MEV_CC, MEV_BEND, MEV_PROGRAM };   /* MusicEvent.type */
-enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS, MUS_TABLE };   /* soittimen aalto */
+enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS, MUS_TABLE, MUS_MODAL, MUS_STRING };   /* soittimen aalto */
+enum { MUS_MAT_BELL, MUS_MAT_BAR, MUS_MAT_COIN, MUS_MAT_BLADE, MUS_MAT_WOOD, MUS_MAT_PLANK, MUS_MAT_GLASS,
+       MUS_MAT_STONE, MUS_MATERIALS };                                      /* MUS_MODAL: värähtelevä kappale */
+#ifndef MDS_STRINGS
+#define MDS_STRINGS 32             /* samanaikaiset kielet (MUS_STRING), 8 kt kukin Mds-rakenteessa */
+#endif
+#define MDS_STRING_LEN 2048        /* viivelinja: matalin sävel on rate / 2040 (44,1 kHz:llä 21,6 Hz) */
+#define MDS_MODES 12               /* modaalisynteesin resonaattoreita ääntä kohti enintään */
 enum { MUS_FILTER_NONE, MUS_FILTER_LOW, MUS_FILTER_HIGH, MUS_FILTER_BAND };  /* soittimen suodatin */
 enum { MUS_KIT_STANDARD, MUS_KIT_ORCHESTRA };                                /* rumpusetti (MUS_DRUMS) */
 
@@ -105,7 +113,20 @@ typedef struct {
     float   morph_lfo, filter_lfo;   /* LFO:n syvyys: sekoitukseen (-1..1), rajataajuuteen (oktaaveja) */
     uint8_t unison;            /* 1..7 ääntä nuottia kohden */
     float   unison_detune, unison_width;   /* senttejä reunimmaisten välillä ±, stereoleveys 0..1 */
-    float   noise;             /* 0..1: kohinaa ennen suodatinta (tuuli, suhina) */
+    float   noise;             /* 0..1: kohinaa ennen suodatinta (tuuli, suhina); MUS_MODAL: iskun kohina */
+    /* MUS_MODAL: isku tai hankaus soittaa kappaleen ominaisvärähtelyt. decay = pisimmän soinnin
+       kesto (s, -60 dB); sustain, detune, pulssi, FM ja sync eivät vaikuta */
+    uint8_t material;          /* MUS_MAT_* */
+    float   strike;            /* 0..0,5: iskukohta reunasta keskelle (mitkä värähtelyt heräävät) */
+    float   hardness;          /* 0..1: pehmeä nuija .. kova metalli (kosketuksen kesto 8 .. 0,1 ms) */
+    float   scatter;           /* 0..1: joka isku vähän eri paikkaan ja eri vireeseen */
+    /* MUS_STRING (Karplus–Strong): decay = perussävelen kesto (s), strike = näppäilykohta,
+       hardness = kynnen tai plektran terävyys, noise = kohinan osuus näppäyksessä, scatter = kohdan vaihtelu */
+    float   creak, creak_var;  /* Hz: hankaus, nykäyksiä sekunnissa nuotin ajan (0 = yksi isku); 0..1 epätasaisuus */
+    float   damp;              /* MUS_STRING 0..1: ylä-äänet vaimenevat nopeammin (0 teräs .. 1 suoli) */
+    float   body;              /* MUS_STRING 0..1: kaikukopan resonanssit */
+    float   stiff;             /* MUS_STRING 0..1: jäykkyys, ylä-äänet hieman yläkanttiin (teräs, cembalo) */
+    float   octave;            /* MUS_STRING 0..1: toinen kieli oktaavia ylempänä (cembalon 4', luutun bassoparit) */
 } MusicInstrument;
 
 typedef struct {
@@ -183,6 +204,19 @@ typedef struct {
     float    scoop_oct, scoop_t;             /* jousen isku: alkuvire (okt) ja nousun kesto (s) */
     float    dr_cents, dr_rate, dr_a, dr_b, dr_mul;   /* vireen vaellus: laajuus, nopeus, pisteet, kerroin */
     int32_t  dr_k;                           /* vaelluksen nykyinen jakso */
+    /* modaalisynteesi: y = c1·y1 + c2·y2 + g·heräte */
+    uint8_t  nmode, material;
+    float    md_c1[MDS_MODES], md_c2[MDS_MODES], md_g[MDS_MODES], md_y1[MDS_MODES], md_y2[MDS_MODES];
+    float    md_amp[MDS_MODES], md_tune[MDS_MODES];   /* taso ja vire (scatter mukana) */
+    float    md_f, md_t60;                   /* taajuus, jolle kertoimet on laskettu; soinnin kesto (s) */
+    uint32_t ex_n, ex_len, ex_next;          /* heräte: kulunut ja koko kesto, seuraava nykäys (näyte) */
+    float    ex_amp, ex_noise, nz;           /* nykäyksen voima, iskun kohina ja sen taso nyt */
+    float    creak, creak_var, creak_a, creak_b;   /* hankaus: nopeus ja sen vaellus (okt) */
+    /* kieli: viivelinja, silmukan alipäästö ja murto-osaviive (all-pass) */
+    uint8_t  line;                           /* 1..MDS_STRINGS, 0 = ei linjaa */
+    uint32_t ks_pos, ks_len;
+    float    ks_g, ks_s, ks_c, ks_x1, ks_ax, ks_ay, ks_damp, ks_body;
+    float    ks_stiff, ks_d, ks_dx[4], ks_dy[4];   /* jäykkyys: 4 all-passia silmukassa */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;
@@ -206,6 +240,7 @@ typedef struct {
     uint8_t  dnote, dcomp;                   /* lyötävä rumpu ja sen seuraava osa */
     float    rvcc[16];                       /* CC 91 / 127: kanavan kaikulähetyksen kerroin */
     MdsReverb rv;
+    float    line[MDS_STRINGS][MDS_STRING_LEN];   /* kielten viivelinjat */
     float    frame_len, frame_acc;           /* ruututila: näytteitä ruudussa, kertymä */
 } Mds;
 

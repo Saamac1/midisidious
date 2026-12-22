@@ -57,7 +57,8 @@ def write_mid(data, cfg=None):
     return f.name
 
 
-WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f"                                 # c_inst: wavetable-avaimet (oletus)
+MODAL_OFF = "0, 0.300f, 0.600f, 0.000f, 0.00f, 0.500f, 0.500f, 0.000f, 0.000f, 0.000f"   # modaaliavaimet (oletus)
+WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, " + MODAL_OFF                                 # c_inst: wavetable-avaimet (oletus)
 BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f, " + WT_OFF   # jouset pois
 FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f, " + BOW_OFF   # FM pois ja jousiavaimet pois
 PIANO_FM = "1.0000f, 0.000f, 1.200f, 0.0800f, 0.000f, 0.000f, " + BOW_OFF  # oletuspiano: FM-vasaraisku
@@ -110,7 +111,8 @@ class Mid2cTest(unittest.TestCase):
 
     def test_default_instruments_from_program(self):
         song = self.convert(midi([[(0, b"\xc0\x21"), (0, b"\xc2\x30"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]))
-        bass = song["insts"][0]                                      # 33 = sormibasso: SID-basso
+        self.assertEqual(song["insts"][0]["wave"], "string")         # 33 = sormibasso: kieli
+        bass = mid2c.make_instrument(0, 33, {}, "chiptune")          # chiptune-pankissa entinen SID-basso
         self.assertEqual((bass["wave"], bass["filter"]), ("pulse25", "low"))
         self.assertGreater(bass["sub"], 0)
         self.assertGreater(bass["drive"], 0)
@@ -171,12 +173,12 @@ class Mid2cTest(unittest.TestCase):
     def test_cfg_sid_and_bass(self):
         cfg = ("[song]\nbass = 6\n[1]\nsub = 0.5\ndrive = 0.4\nring = 1.5\nsync = 2\nsync_env = 2\n"
                "sync_decay = 0.2\narp = 20\nglide = 0.08\n")
-        song = self.convert(midi([[(0, b"\xc1\x21"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
+        song = self.convert(midi([[(0, b"\xc1\x24"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         i = song["insts"][0]
         self.assertEqual([i[k] for k in mid2c.SID_KEYS], [.5, .4, 1.5, 2, 2, .2, 20, .08])
         self.assertEqual(song["bass"], 6)
         self.assertEqual(song["volume"], 1.0)
-        self.assertEqual(song["insts"][1]["drive"], .3)             # 33 = sormibasso: saturaatio oletuksena
+        self.assertEqual(song["insts"][1]["drive"], .3)             # 36 = slap: saturaatio oletuksena
         self.assertEqual(song["insts"][2]["drive"], 0)
         self.assertIn("0.500f, 0.400f, 1.500f, 2.000f, 2.000f, 0.2000f, 20.00f, 0.0800f, MUS_KIT_STANDARD, "
                       "0.000f, 5.00f, 1.000f, 0.500f, 0, %s}" % PIANO_FM, mid2c.c_inst(i))
@@ -195,8 +197,7 @@ class Mid2cTest(unittest.TestCase):
         cfg = "[program 20]\nvolume = 0.3\n[1 program 20]\npan = -0.5\n[2]\npan = 0.5\n"
         song = self.convert(data, cfg)
         insts, prog = song["insts"], song["prog"]
-        self.assertEqual(insts[0]["wave"], "triangle")               # harppu: näppäys
-        self.assertEqual(insts[0]["sustain"], 0)
+        self.assertEqual(insts[0]["wave"], "string")                 # harppu: kieli
         self.assertEqual(insts[1]["sustain"], 0)                     # pizzicato
         self.assertEqual(insts[1]["pan"], .5)
         progs = [(e[2], e[3]) for e in song["events"] if e[1] == "MEV_PROGRAM"]
@@ -298,7 +299,7 @@ class Mid2cTest(unittest.TestCase):
         self.assertTrue(mid2c.c_inst(insts[1]).startswith("{MUS_PULSE, "))   # SID–FM-hybridi
         self.assertEqual((insts[1]["fm_index"], insts[1]["fm_ratio"]), (1, 1))
         self.assertEqual(insts[2]["fm_index"], 0)                           # oletus: ei FM:ää
-        for p in (4, 5, 9, 12, 14, 39, 61, 98, 112):                        # GM-pankin FM-soittimet
+        for p in (4, 5, 14, 39, 61, 98, 112):                        # GM-pankin FM-soittimet
             with self.subTest(program=p):
                 i = mid2c.default_instrument(p, 0)
                 self.assertEqual(i["wave"], "fm")
@@ -372,7 +373,7 @@ class Mid2cTest(unittest.TestCase):
                "noise = 0.1\n")
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(
-            ", 10, 15, 0.500f, 0.000f, 0.500f, 1, 0.200f, 1, -0.300f, 1.500f, 5, 20.00f, 0.800f, 0.100f}"))
+            ", 10, 15, 0.500f, 0.000f, 0.500f, 1, 0.200f, 1, -0.300f, 1.500f, 5, 20.00f, 0.800f, 0.100f, %s}" % MODAL_OFF))
         cfg = "[1]\nwave = table\ntable = o\ntable2 = digi3\nsweep = 1\n"     # oma väli: o .. digi3
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         self.assertIn(", 3, 12, 0.000f, 0.000f, 0.500f, 1, ", mid2c.c_inst(song["insts"][0]))
@@ -384,6 +385,40 @@ class Mid2cTest(unittest.TestCase):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
 
+    def test_modal(self):
+        data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
+        cfg = ("[1]\nwave = modal\nmaterial = plank\nstrike = 0.2\nhardness = 0.4\nscatter = 0.5\n"
+               "creak = 35\ncreak_var = 0.7\n")
+        c = mid2c.c_inst(self.convert(data, cfg)["insts"][0])
+        self.assertTrue(c.startswith("{MUS_MODAL,"), c)
+        self.assertTrue(c.endswith(", 5, 0.200f, 0.400f, 0.500f, 35.00f, 0.700f, 0.500f, 0.000f, 0.000f, 0.000f}"), c)
+        c = mid2c.c_inst(self.convert(data, "[1]\nwave = string\ndamp = 0.3\nbody = 0.8\nstiff = 0.4\noctave = 0.6\n")["insts"][0])
+        self.assertTrue(c.startswith("{MUS_STRING,") and c.endswith(", 0.300f, 0.800f, 0.400f, 0.600f}"), c)
+        with self.assertRaisesRegex(mid2c.MidiError, "tuntematon material = juusto"):
+            self.convert(data, "[1]\nmaterial = juusto\n")
+
+    def test_plucked_defaults_and_banks(self):
+        for p in (6, 24, 30, 32, 33, 34, 46):
+            self.assertEqual(mid2c.default_instrument(p, 0)["wave"], "string", p)
+        for p in (9, 12):
+            self.assertEqual(mid2c.default_instrument(p, 0)["wave"], "modal", p)
+        # aallon vaihto kielisoittimeen ei jätä näppäyksen kohinaa soimaan
+        key = {(1, None): {"wave": "triangle"}}
+        self.assertEqual(mid2c.make_instrument(0, 46, key)["noise"], 0)
+        self.assertGreater(mid2c.make_instrument(0, 46, {})["noise"], 0)
+        self.assertEqual(mid2c.make_instrument(0, 46, {}, "scifi")["noise"], 0)
+        for name, n in (("fantasy", 60), ("chiptune", 128)):
+            b = mid2c.read_bank(name)
+            self.assertGreaterEqual(len(b) - 1, n)
+            for (_, prog) in [k for k in b if k != "DEFAULT"]:
+                i = mid2c.make_instrument(0, prog - 1, {}, name)
+                self.assertTrue(mid2c.c_inst(i).startswith("{MUS_"), (name, prog))
+                if name == "chiptune":
+                    self.assertIn(i["wave"], ("square", "pulse25", "pulse12", "triangle", "saw", "sine", "noise", "fm"))
+        old = mid2c.make_instrument(0, 46, {}, "chiptune")                  # harppu ennen kieliä
+        self.assertEqual([old[k] for k in ("wave", "decay", "release", "volume", "fm_ratio", "fm_env", "fm_decay")],
+                         ["triangle", 1.2, .3, .5, 2, .6, .05])
+
     def test_wavetable(self):
         for p, t in ((16, "drawbar"), (19, "plenum"), (20, "reed"), (52, "a"), (53, "o")):   # urut ja kuoro
             i = mid2c.default_instrument(p, 0)
@@ -393,9 +428,9 @@ class Mid2cTest(unittest.TestCase):
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         c = mid2c.c_inst(song["insts"][0])
         self.assertTrue(c.startswith("{MUS_TABLE,"))
-        self.assertTrue(c.endswith(", 6, 3, 0.300f, -0.500f, 2.000f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f}"), c)
+        self.assertTrue(c.endswith(", 6, 3, 0.300f, -0.500f, 2.000f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, %s}" % MODAL_OFF), c)
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), "[1]\nwave = table\ntable = u\n")
-        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 4, 4, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f}"))   # table2 = sama
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 4, 4, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, %s}" % MODAL_OFF))   # table2 = sama
 
     def test_bowed(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])

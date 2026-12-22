@@ -10,6 +10,22 @@ pub mod wave {
     pub const NOISE: u8 = 4;
     pub const DRUMS: u8 = 5;
     pub const TABLE: u8 = 6;
+    pub const MODAL: u8 = 7;
+    pub const STRING: u8 = 8;
+}
+
+/// Modaalisynteesin materiaali (MUS_MAT_*).
+pub mod material {
+    pub const BELL: u8 = 0;
+    pub const BAR: u8 = 1;
+    pub const COIN: u8 = 2;
+    pub const BLADE: u8 = 3;
+    pub const WOOD: u8 = 4;
+    pub const PLANK: u8 = 5;
+    pub const GLASS: u8 = 6;
+    pub const STONE: u8 = 7;
+    /// Materiaalien määrä.
+    pub const COUNT: usize = 8;
 }
 
 /// Soittimen suodatin (MUS_FILTER_*).
@@ -113,6 +129,16 @@ pub struct Instrument {
     pub unison_detune: f32,
     pub unison_width: f32,
     pub noise: f32,
+    pub material: u8,
+    pub strike: f32,
+    pub hardness: f32,
+    pub scatter: f32,
+    pub creak: f32,
+    pub creak_var: f32,
+    pub damp: f32,
+    pub body: f32,
+    pub stiff: f32,
+    pub octave: f32,
 }
 
 impl Instrument {
@@ -137,6 +163,7 @@ impl Instrument {
             fm_feedback filter_expr vel_attack vibrato_delay vibrato_var vibrato_tone scoop
             scoop_time drift spread morph morph_env morph_decay mod_rate
             morph_lfo filter_lfo unison_detune unison_width noise
+            strike hardness scatter creak creak_var damp body stiff octave
         );
         if self.transpose != to.transpose {
             let d = (to.transpose - self.transpose) as f32;
