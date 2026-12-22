@@ -470,10 +470,10 @@ static const Material MATERIAL[MUS_MATERIALS] = {
     { 12, { 1, 1.006f, 1.73f, 1.742f, 2.33f, 3.91f, 3.932f, 4.11f, 6.30f, 6.36f, 8.6f, 10.1f },
           { 1, .9f, .7f, .65f, .5f, .4f, .38f, .35f, .22f, .2f, .14f, .1f },
           { .8f, .7f, 1, .8f, .6f, .7f, .6f, .5f, .4f, .4f, .3f, .2f } },
-    /* terä: pitkä levy, taivutus- ja vääntövärähtelyt sekaisin */
-    { 12, { 1, 1.52f, 2.757f, 3.06f, 4.61f, 5.404f, 6.17f, 8.93f, 9.30f, 11.2f, 13.34f, 15.9f },
-          { 1, .8f, .85f, .6f, .6f, .55f, .45f, .4f, .33f, .28f, .22f, .16f },
-          { .4f, .5f, .8f, .7f, 1, .9f, .8f, .8f, .7f, .6f, .5f, .4f } },
+    /* terä: ohut karkaistu teräs, paino ylävärähtelyissä, jotka myös soivat pitkään */
+    { 12, { 1, 1.52f, 2.757f, 3.06f, 4.61f, 5.404f, 6.17f, 7.31f, 8.93f, 9.30f, 11.2f, 13.34f },
+          { .7f, .75f, 1, .9f, .95f, .85f, .8f, .7f, .65f, .6f, .5f, .4f },
+          { .12f, .2f, .5f, .5f, .9f, .9f, 1, .9f, .9f, .8f, .8f, .7f } },
     /* viritetty puulaatta: marimba */
     { 4,  { 1, 3.93f, 9.24f, 15.4f }, { 1, .3f, .12f, .07f }, { 1, .5f, .3f, .15f } },
     /* lautakappale: ovi, arkku, laatikko */
