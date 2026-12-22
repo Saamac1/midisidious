@@ -50,7 +50,7 @@ impl V {
 
 pub(crate) type Map = BTreeMap<&'static str, V>;
 
-const WAVES: [(&str, u8, f64); 11] = [
+const WAVES: [(&str, u8, f64); 13] = [
     ("pulse50", 0, 0.5),
     ("square", 0, 0.5),
     ("pulse25", 0, 0.25),
@@ -62,6 +62,8 @@ const WAVES: [(&str, u8, f64); 11] = [
     ("drums", 5, 0.5),
     ("fm", 3, 0.5),
     ("table", 6, 0.5),
+    ("modal", 7, 0.5),
+    ("string", 8, 0.5),
 ];
 const TABLES: [&str; 34] = [
     "a",
@@ -105,6 +107,9 @@ const SERIES: [(&str, &str, &str); 5] = [
     ("metal", "metal1", "metal6"),
     ("glass", "glass1", "glass6"),
     ("pulse", "pulse1", "pulse6"),
+];
+const MATERIALS: [&str; 8] = [
+    "bell", "bar", "coin", "blade", "wood", "plank", "glass", "stone",
 ];
 const MOD_SHAPES: [&str; 2] = ["sine", "random"];
 const FILTERS: [&str; 4] = ["none", "low", "high", "band"];
@@ -166,11 +171,20 @@ const FLOAT_KEYS: &[(&str, f64, f64)] = &[
     ("unison_detune", 0.0, 100.0),
     ("unison_width", 0.0, 1.0),
     ("noise", 0.0, 1.0),
+    ("strike", 0.0, 0.5),
+    ("hardness", 0.0, 1.0),
+    ("scatter", 0.0, 1.0),
+    ("creak", 0.0, 2000.0),
+    ("creak_var", 0.0, 1.0),
+    ("damp", 0.0, 1.0),
+    ("body", 0.0, 1.0),
+    ("stiff", 0.0, 1.0),
+    ("octave", 0.0, 1.0),
     // INT_KEYS
     ("transpose", -48.0, 48.0),
     ("unison", 1.0, 7.0),
 ];
-const WORD_KEYS: [&str; 7] = [
+const WORD_KEYS: [&str; 8] = [
     "wave",
     "filter",
     "kit",
@@ -178,6 +192,7 @@ const WORD_KEYS: [&str; 7] = [
     "table2",
     "mod_shape",
     "bank",
+    "material",
 ];
 const INT_KEYS: [&str; 2] = ["transpose", "unison"];
 const SONG_FLOAT_KEYS: [(&str, f64, f64); 7] = [
@@ -373,6 +388,8 @@ impl Banks {
     pub fn builtin() -> Banks {
         let mut b = Banks::empty();
         b.add("scifi", include_str!("../../tools/banks/scifi.cfg"));
+        b.add("fantasy", include_str!("../../tools/banks/fantasy.cfg"));
+        b.add("chiptune", include_str!("../../tools/banks/chiptune.cfg"));
         b
     }
 
@@ -434,6 +451,13 @@ fn parse_value(path: &str, sec: &str, key: &str, raw: &str, banks: &Banks) -> Re
                 Ok(V::from(raw))
             } else {
                 bad("", MOD_SHAPES.join(", "))
+            };
+        }
+        "material" => {
+            return if find(&MATERIALS, raw).is_some() {
+                Ok(V::from(raw))
+            } else {
+                bad("", MATERIALS.join(", "))
             };
         }
         "table" | "table2" => {
@@ -630,6 +654,13 @@ fn make_instrument(
     cache: &mut BankCache,
 ) -> Result<Map, String> {
     let mut inst = default_instrument(program, ch);
+    // näppäyksen kohina: vain kielelle ja kappaleelle, ei jos aalto vaihtuu
+    let plucked = |m: &Map| matches!(m.get("wave").map(|v| v.s()), Some("string" | "modal"));
+    let noise = if plucked(&inst) {
+        inst.remove("noise")
+    } else {
+        None
+    };
     let p = program.unwrap_or(0) + 1;
     let get_bank = |s: Sec| {
         sections
@@ -664,6 +695,10 @@ fn make_instrument(
         }
     }
     inst.remove("bank");
+    if !inst.contains_key("noise") {
+        let n = noise.filter(|_| plucked(&inst)).unwrap_or(V::N(0.0));
+        inst.insert("noise", n);
+    }
     Ok(inst)
 }
 
@@ -810,6 +845,16 @@ pub(crate) fn c_inst(i: &Map) -> Instrument {
         unison_detune: q(n("unison_detune"), 2),
         unison_width: q(n("unison_width"), 3),
         noise: q(n("noise"), 3),
+        material: index(&MATERIALS, &s("material")),
+        strike: q(n("strike"), 3),
+        hardness: q(n("hardness"), 3),
+        scatter: q(n("scatter"), 3),
+        creak: q(n("creak"), 2),
+        creak_var: q(n("creak_var"), 3),
+        damp: q(n("damp"), 3),
+        body: q(n("body"), 3),
+        stiff: q(n("stiff"), 3),
+        octave: q(n("octave"), 3),
     }
 }
 

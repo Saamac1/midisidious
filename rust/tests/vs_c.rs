@@ -304,6 +304,44 @@ vibrato_delay = 0.2
 vibrato_var = 0.5
 vibrato_tone = 0.4
 
+[8]
+wave = modal
+material = blade
+strike = 0.2
+hardness = 0.9
+scatter = 0.6
+noise = 0.2
+decay = 1.2
+vibrato = 10
+
+[9]
+wave = modal
+material = plank
+creak = 60
+creak_var = 0.8
+decay = 0.05
+noise = 0.02
+
+[11]
+wave = string
+decay = 2
+damp = 0.4
+body = 0.6
+stiff = 0.5
+octave = 0.4
+noise = 0.2
+scatter = 0.5
+unison = 2
+unison_detune = 6
+vibrato = 15
+drive = 0.4
+
+[12]
+wave = string
+glide = 0.1
+drift = 8
+decay = 1
+
 [10]
 kit = orchestra
 volume = 1.2
@@ -360,6 +398,20 @@ fn scifi_bank_and_reverb_are_the_same() {
         &["--bank", "scifi", "--reverb", "0.3"],
         opt,
     );
+}
+
+#[test]
+fn fantasy_and_chiptune_banks_are_the_same() {
+    if !tools_available() {
+        return;
+    }
+    for bank in ["fantasy", "chiptune"] {
+        let opt = SongOptions {
+            bank: Some(bank.into()),
+            ..Default::default()
+        };
+        compare(bank, &song_file(), None, &["--bank", bank], opt);
+    }
 }
 
 #[test]

@@ -38,6 +38,7 @@ fx.note_off(0, 72);
 | `math.rs` | `midisidious.c`: rnd … note_hz, nopea matematiikka (`MDS_FAST_MATH = 1`) |
 | `wavetable.rs` | `midisidious.c`: wt_harm, wt_build (`MDS_WAVETABLE = 1`) |
 | `mds.rs` | `midisidious.c`: äänet, rummut, arpeggio, MIDI-tapahtumat, Freeverb, mds_* |
+| `phys.rs` | `midisidious.c`: modaalisynteesi (modal_*) ja kielet (string_*) |
 | `inst.rs` | `midisidious.h`: MusicInstrument, MusicSong, MusicEvent |
 | `smf.rs` | `mid2c.py`: read_vlq, read_track, parse_midi, ticks_to_ms (+ `loop`-merkki) |
 | `cfg.rs` | `mid2c.py`: read_settings, make_instrument, c_inst, convert |
@@ -51,11 +52,11 @@ Soittimen arvot pyöristetään kuten `mid2c.py`:n C-data (`%.3f` …).
 Rust-version lisäykset: `Mds::set_loop`, `play_from` (kappale kesken, ohjaimet ja soitinvaihdot
 otetaan käyttöön), `position_ms`, `note_on`/`note_off`/`control_change`/`pitch_bend` ilman
 kappaletta, `start_free` (vapaa soitto alusta), `tune` (kanavan viritys ilman ±2:n
-rajaa), `sample_channels` (kanavat erikseen), `channel_active`, `Instrument::between` (soitin väliltä), `Mds::without_reverb`, `Song::loop_ms`,
+rajaa), `sample_channels` (kanavat erikseen), `channel_active`, `Instrument::between` (soitin väliltä), `Mds::without_reverb`, `Mds::with_strings` (kielten viivelinjojen määrä), `Song::loop_ms`,
 `SongOptions::sections` (osiot tiedoston päälle, kuten RLML:n `midi`-kohdat) ja
 `instrument()` (yksi soitin ilman kappaletta: GM-ohjelma tai rummut, pankki ja avaimet).
 
-**Siirretty C-versiosta:** `e30f60a` (Merge pull request #7, nopea matematiikka). Sama arvo on
+**Siirretty C-versiosta:** `d78e251` (kielet, modaalisynteesi, pankit fantasy ja chiptune). Sama arvo on
 vakiona `midisidious::PORTED_FROM`.
 
 ## Vertailu
@@ -63,15 +64,15 @@ vakiona `midisidious::PORTED_FROM`.
 `tests/vs_c.rs` soittaa samat kappaleet `tools/render.py`:llä ja tällä cratella ja vertaa
 16-bittisiä näytteitä. Testikappale tehdään testissä: kaikki 128 GM-soitinta 15 kanavalla
 soitinvaihtoineen, molemmat rumpusetit, ohjaimet (7, 10, 11, 64, 91, 120, 121, 123), taivutus ja
-tempomuutokset. Se soitetaan GM-pankilla, scifi-pankilla ja kaiulla, asetustiedostolla
-(arpeggio, glide, sync, unison, wavetable, FM, jouset, orkesterisetti) ja ruututilassa, ja
+tempomuutokset. Se soitetaan GM-pankilla, scifi-pankilla ja kaiulla, fantasy- ja chiptune-pankeilla, asetustiedostolla
+(arpeggio, glide, sync, unison, wavetable, FM, jouset, modaalisynteesi, kielet, orkesterisetti) ja ruututilassa, ja
 lisäksi soitetaan `songs/merimies.mid`. Intel-Macilla tulos on tavu tavulta sama; muualla
 sallitaan pieni ero (libm voi pyöristää toisin). Testi ohitetaan, jos python3:a tai
 C-kääntäjää ei ole.
 
 ## C-päivitysten tuonti
 
-1. `git log e30f60a..main -- src tools` ja `git diff e30f60a main -- src/midisidious.c tools/mid2c.py`
+1. `git log d78e251..main -- src tools` ja `git diff d78e251 main -- src/midisidious.c tools/mid2c.py`
    kertovat, mitä on muuttunut.
 2. Siirrä muutos samannimiseen Rust-funktioon (taulukko yllä). Uusi soittimen kenttä:
    `inst.rs` (Instrument), `cfg.rs` (FLOAT_KEYS ja c_inst samalla pyöristyksellä kuin

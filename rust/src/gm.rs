@@ -54,6 +54,15 @@ fn with(base: Map, more: Map) -> Map {
     m
 }
 
+/// näpätty kieli (Karplus–Strong)
+fn string() -> Map {
+    t!(; wave = "string", attack = 0, vibrato = 0, detune = 0, sub = 0, drive = 0, filter = "none", filter_env = 0, filter_vel = 0, noise = 0.06, scatter = 0.15)
+}
+/// modaalisynteesi
+fn modal() -> Map {
+    t!(; wave = "modal", attack = 0, vibrato = 0, detune = 0, sub = 0, filter = "none", filter_env = 0, filter_vel = 0)
+}
+
 fn gm_program() -> Vec<(i32, Map)> {
     let mut g: Vec<(i32, Map)> = vec![
         // piano
@@ -75,9 +84,10 @@ fn gm_program() -> Vec<(i32, Map)> {
             t!(soft(3500.0, 0.5); wave = "fm", detune = 8, decay = 1.0, sustain = 0.3, release = 0.3, volume = 1.6,
                fm_index = 0.7, fm_env = 2.7, fm_decay = 0.3, fm_vel = 2),
         ),
+        // cembalo: 8' ja 4', jäykät kielet
         (
             6,
-            t!(; wave = "pulse12", decay = 0.6, sustain = 0, cutoff = 4000, filter_env = 1, filter_decay = 0.1),
+            t!(string(); noise = 0.3, decay = 2.2, release = 0.06, strike = 0.13, hardness = 0.95, damp = 0.5, body = 0.45, stiff = 0.4, octave = 0.45, volume = 0.78),
         ),
         (
             7,
@@ -90,10 +100,10 @@ fn gm_program() -> Vec<(i32, Map)> {
             t!(soft(7000.0, 0.0); wave = "fm", fm_ratio = 4, fm_index = 0.2, fm_env = 1.3, fm_decay = 0.3, decay = 0.8,
                release = 0.4),
         ),
+        // kellopeli
         (
             9,
-            t!(soft(7000.0, 0.0); wave = "fm", fm_ratio = 3.5, fm_index = 1, fm_env = 1.3, fm_decay = 0.6, decay = 1.2,
-               release = 0.5),
+            t!(modal(); material = "bar", decay = 2, release = 1.2, strike = 0.3, hardness = 0.75, scatter = 0.05, volume = 0.95),
         ),
         (10, t!(; ring = 3, ring_mix = 0.2, decay = 0.9)),
         (
@@ -101,9 +111,10 @@ fn gm_program() -> Vec<(i32, Map)> {
             t!(soft(5000.0, 0.0); wave = "fm", fm_ratio = 4, fm_index = 0.2, fm_env = 1, fm_decay = 0.4,
                 decay = 1.8, release = 0.6, tremolo = 0.35, tremolo_rate = 5.5),
         ),
+        // marimba
         (
             12,
-            t!(soft(4000.0, 0.0); wave = "fm", fm_ratio = 3.9, fm_env = 2, fm_decay = 0.05, decay = 0.5),
+            t!(modal(); material = "wood", decay = 0.9, release = 0.5, strike = 0.4, hardness = 0.45, scatter = 0.1, volume = 0.55),
         ),
         (13, t!(; ring = 3, ring_mix = 0.15, decay = 0.25)),
         (
@@ -147,7 +158,11 @@ fn gm_program() -> Vec<(i32, Map)> {
         ),
         (23, t!(; wave = "pulse25", detune = 14)),
         // kitarat
-        (24, t!(; cutoff = 1500, filter_env = 1.5)),
+        // nailonkitara
+        (
+            24,
+            t!(string(); decay = 2.6, release = 0.08, strike = 0.2, hardness = 0.7, damp = 0.55, body = 0.7, volume = 0.86),
+        ),
         (25, t!(; cutoff = 2500, detune = 5)),
         (26, t!(; cutoff = 900, filter_env = 1)),
         (27, t!(; decay = 0.6, cutoff = 2000, filter_env = 1.5)),
@@ -160,26 +175,30 @@ fn gm_program() -> Vec<(i32, Map)> {
             t!(; wave = "saw", drive = 0.7, decay = 0.3, sustain = 0.7, cutoff = 3000, filter_env = 0,
                 resonance = 1.2, detune = 6),
         ),
+        // distortion
         (
             30,
-            t!(; wave = "saw", drive = 1.0, decay = 0.3, sustain = 0.8, cutoff = 2500, filter_env = 0,
-                resonance = 1.5, detune = 10, sub = 0.3),
+            t!(string(); drive = 0.9, filter = "low", decay = 5, release = 0.06, strike = 0.12, hardness = 0.9, damp = 0.25, cutoff = 3500, resonance = 0.8, filter_key = 0, volume = 0.76),
         ),
         (
             31,
             t!(; wave = "sine", decay = 1.0, sustain = 0, filter = "none"),
         ),
         // bassot
-        (32, t!(; sub = 0.3, drive = 0.2, decay = 0.5, sustain = 0.4)),
+        // kontrabasso (jazz)
+        (
+            32,
+            t!(string(); decay = 1.6, release = 0.1, strike = 0.25, hardness = 0.45, damp = 0.75, body = 0.6, volume = 1.1),
+        ),
+        // sormibasso
         (
             33,
-            t!(; wave = "pulse25", filter = "low", cutoff = 500, resonance = 1.2, filter_key = 0.5,
-                filter_env = 1.5, filter_decay = 0.12, filter_vel = 1, sub = 0.4, drive = 0.3),
+            t!(string(); decay = 2.5, release = 0.06, strike = 0.15, hardness = 0.6, damp = 0.6, volume = 1.75),
         ),
+        // plektrabasso
         (
             34,
-            t!(; wave = "pulse25", filter = "low", cutoff = 800, filter_key = 0.5, filter_env = 2,
-                filter_decay = 0.08, filter_vel = 1, sub = 0.3, drive = 0.4),
+            t!(string(); decay = 2.5, release = 0.06, strike = 0.1, hardness = 0.85, damp = 0.45, volume = 1.17),
         ),
         (35, t!(; sub = 0.3, glide = 0.06, vibrato = 8, drive = 0.25)),
         (
@@ -232,9 +251,10 @@ fn gm_program() -> Vec<(i32, Map)> {
             45,
             t!(pluck(); decay = 0.3, release = 0.1, filter_env = 1.5, filter_decay = 0.15),
         ),
+        // harppu
         (
             46,
-            t!(pluck(); wave = "triangle", decay = 1.2, release = 0.3, filter = "none"),
+            t!(string(); decay = 4.5, release = 0.8, strike = 0.3, hardness = 0.7, damp = 0.34, body = 0.15, volume = 0.42),
         ),
         (
             47,
@@ -488,14 +508,10 @@ fn gm_program() -> Vec<(i32, Map)> {
     let brass_fm = t!(; fm_vel = 0.8, fm_env = -0.5, fm_decay = 0.15);
     let mut hybrid: Vec<(i32, Map)> = vec![
         (0, hammer),
-        (6, with(pluck_fm.clone(), t!(; fm_ratio = 3))),
         (7, with(pluck_fm.clone(), t!(; fm_env = 2, fm_decay = 0.04))),
-        (24, pluck_fm.clone()),
         (26, pluck_fm.clone()),
         (25, with(pluck_fm.clone(), t!(; fm_ratio = 3))),
         (28, with(pluck_fm.clone(), t!(; fm_decay = 0.03))),
-        (46, with(pluck_fm.clone(), t!(; fm_env = 0.6))),
-        (32, bass_fm.clone()),
         (35, bass_fm.clone()),
     ];
     for p in [36, 37] {
@@ -636,6 +652,20 @@ fn tail_defaults(m: &mut Map) {
     m.insert("unison_detune", V::N(0.0));
     m.insert("unison_width", V::N(0.0));
     m.insert("noise", V::N(0.0));
+    m.insert("material", V::from("bell"));
+    for (k, v) in [
+        ("strike", 0.3),
+        ("hardness", 0.6),
+        ("scatter", 0.0),
+        ("creak", 0.0),
+        ("creak_var", 0.5),
+        ("damp", 0.5),
+        ("body", 0.0),
+        ("stiff", 0.0),
+        ("octave", 0.0),
+    ] {
+        m.insert(k, V::N(v));
+    }
 }
 
 fn programs() -> &'static Vec<(i32, Map)> {
