@@ -310,6 +310,8 @@ kit = orchestra
 | `strike`, `hardness` | 0–0,5: iskukohta reunasta keskelle; 0–1: pehmeä nuija … kova metalli |
 | `scatter` | 0–1: joka isku vähän eri paikkaan ja vireeseen, joten toisto ei kuulosta kopiolta |
 | `creak`, `creak_var` | hankaus: nykäyksiä sekunnissa (0–2000, 0 = yksi isku) niin kauan kuin nuotti soi, ja niiden epätasaisuus 0–1. Noin 20–80 narisee, satoja kirskuu |
+| `wave = string` | **kokeilu, vain C-versiossa:** näppäilty kieli (Karplus–Strong). `decay` on perussävelen kesto (s), `strike` näppäilykohta (0,03 lähellä tallaa … 0,5 keskeltä), `hardness` kynnen terävyys, `noise` kohinan osuus näppäyksessä, `scatter` kohdan vaihtelu, `release` sammutus. `unison = 2` antaa parikielet. `sustain`, `detune`, `sub`, FM ja sync eivät vaikuta; `drive` ja suodatin toimivat. Kieliä soi yhtä aikaa enintään 16 |
+| `damp`, `body` | kieli: 0–1 ylä-äänten vaimeneminen (0 teräs … 1 suoli) ja 0–1 kaikukopan resonanssit (luuttu, kitara) |
 | `drift` | senttejä (0–50): vire vaeltaa hitaasti ja satunnaisesti (0,6–1,4 Hz) nuoteittain, kuten jousiryhmän soittajien vireet |
 | `spread` | 0–1: jokainen nuotti saa satunnaisen stereosijainnin panoroinnin ±spread ympäriltä: ryhmä levittyy |
 | `scoop`, `scoop_time` | senttejä (0–100): sävel alkaa alakanttiin ja nousee paikalleen ajassa `scoop_time` (0–1 s, oletus 0,05) |

@@ -59,7 +59,7 @@ renderoi:
 	@test -n "$(MIDI)" || { echo "käyttö: make renderoi MIDI=polku.mid [ULOS=ulos.wav|ulos.mp3]"; exit 2; }
 	python3 tools/render.py "$(MIDI)" $(if $(ULOS),-o "$(ULOS)")
 
-# modaalisynteesin (KOKEILU) ääninäytteet: build/modaali/*.wav
+# modaalisynteesin ja kielten (KOKEILU) ääninäytteet: build/modaali/*.wav
 modaali: tools/modaalidemo.c build/libmidisidious.a
 	@mkdir -p build/modaali
 	$(CC) $(CFLAGS) tools/modaalidemo.c build/libmidisidious.a -lm -o build/modaalidemo

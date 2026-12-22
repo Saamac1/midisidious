@@ -105,8 +105,10 @@ DRUM_CH = 9
 
 WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": (0, .125),
          "triangle": (1, .5), "saw": (2, .5), "sine": (3, .5), "noise": (4, .5), "drums": (5, .5),
-         "fm": (3, .5), "table": (6, .5), "modal": (7, .5)}                  # fm = sini kantajana (FM:n määrä fm_index)
-WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS", "MUS_TABLE", "MUS_MODAL"]
+         "fm": (3, .5), "table": (6, .5), "modal": (7, .5),
+         "string": (8, .5)}                  # fm = sini kantajana (FM:n määrä fm_index)
+WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS", "MUS_TABLE", "MUS_MODAL",
+          "MUS_STRING"]
 # wave = modal (KOKEILU): materiaalit MUS_MAT_* järjestyksessä
 MATERIALS = ["bell", "bar", "coin", "blade", "wood", "plank", "glass", "stone"]
 # wave = table: aallot (midisidious.c, wt_harm) – vokaalit ja urkurekisterit
@@ -132,7 +134,8 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "drift": (0, 50), "spread": (0, 1), "morph": (0, 1), "morph_env": (-1, 1),
               "morph_decay": (0, 10), "sweep": (0, 1), "mod_rate": (0, 20), "morph_lfo": (-1, 1),
               "filter_lfo": (-4, 4), "unison_detune": (0, 100), "unison_width": (0, 1), "noise": (0, 1),
-              "strike": (0, .5), "hardness": (0, 1), "scatter": (0, 1), "creak": (0, 2000), "creak_var": (0, 1)}
+              "strike": (0, .5), "hardness": (0, 1), "scatter": (0, 1), "creak": (0, 2000), "creak_var": (0, 1),
+              "damp": (0, 1), "body": (0, 1)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -155,8 +158,8 @@ WT_DEFAULT = {"table": "a", "table2": "none", "morph": 0, "morph_env": 0, "morph
 # dronet: hidas LFO, unison, kohinakerros (oletukset pois)
 PPG_DEFAULT = {"sweep": 0, "mod_rate": 0, "mod_shape": "sine", "morph_lfo": 0, "filter_lfo": 0,
                "unison": 1, "unison_detune": 0, "unison_width": 0, "noise": 0}
-MODAL_KEYS = ("strike", "hardness", "scatter", "creak", "creak_var")
-MODAL_DEFAULT = {"material": "bell", **dict(zip(MODAL_KEYS, (.3, .6, 0, 0, .5)))}
+MODAL_KEYS = ("strike", "hardness", "scatter", "creak", "creak_var", "damp", "body")
+MODAL_DEFAULT = {"material": "bell", **dict(zip(MODAL_KEYS, (.3, .6, 0, 0, .5, .5, 0)))}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48), "unison": (1, 7)}
 CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2", "mod_shape", "bank", "material"}
@@ -791,7 +794,7 @@ def c_inst(i):
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
             "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff, "
             "%d, %d, %.3ff, %.3ff, %.3ff, %d, %.3ff, %d, %.3ff, %.3ff, %d, %.2ff, %.3ff, %.3ff, "
-            "%d, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff}") % (
+            "%d, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.3ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],

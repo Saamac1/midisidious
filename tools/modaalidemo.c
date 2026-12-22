@@ -1,4 +1,4 @@
-/* modaalidemo – modaalisynteesin (MUS_MODAL, KOKEILU) ääninäytteet WAV-tiedostoiksi.
+/* modaalidemo – modaalisynteesin (MUS_MODAL) ja kielten (MUS_STRING, KOKEILU) ääninäytteet WAV-tiedostoiksi.
  *   build/modaalidemo KANSIO        (make modaali: build/modaali/) */
 #include <math.h>
 #include <stdio.h>
@@ -6,7 +6,7 @@
 #include "midisidious.h"
 
 #define RATE 44100
-enum { MAXEV = 64, MAXSEC = 14 };
+enum { MAXEV = 160, MAXSEC = 14 };
 static Mds mds;
 static float buf[RATE * MAXSEC * 2];
 static MusicEvent ev[MAXEV];
@@ -41,6 +41,15 @@ static int rub(int mat, float decay, float hardness, float creak, float var, flo
     return c;
 }
 
+/* kieli: soinnin kesto, näppäilykohta, terävyys, ylä-äänten vaimennus, koppa, sammutus (s), taso */
+static int pluck(float decay, float strike, float hardness, float damp, float body, float release, float volume)
+{
+    int c = inst(0, decay, hardness, strike, .15f, .06f, volume);
+    song.inst[c].wave = MUS_STRING; song.inst[c].damp = damp; song.inst[c].body = body;
+    song.inst[c].release = release;
+    return c;
+}
+
 static void put(uint32_t ms, int type, int ch, int a, int b)
 {
     int i = song.count++;
@@ -52,6 +61,25 @@ static void hold(uint32_t ms, uint32_t len, int ch, int note, int vel)
 {
     put(ms, MEV_ON, ch, note, vel);
     put(ms + len, MEV_OFF, ch, note, 0);
+}
+
+/* n nuottia välein step, jokainen soi len ms */
+static void run(uint32_t at, uint32_t step, uint32_t len, int ch, const int *notes, int n, int vel)
+{
+    for (int i = 0; i < n; i++)
+        if (notes[i]) hold(at + (uint32_t)i * step, len, ch, notes[i], vel - (i % 2) * 12);
+}
+/* sointu kieli kerrallaan (rasgueado) */
+static void strum(uint32_t at, uint32_t len, int ch, const int *notes, int n, int gap, int vel)
+{
+    for (int i = 0; i < n; i++) hold(at + (uint32_t)(i * gap), len, ch, notes[i], vel);
+}
+/* harppunäyte: G–C "ta-daa" ja murtosointu ylös */
+static void harp(int c)
+{
+    static const int UP[] = { 48, 55, 60, 64, 67, 72, 76, 79, 84 };
+    hold(0, 1500, c, 67, 85); hold(230, 1500, c, 72, 110); hold(230, 1500, c, 60, 80);
+    run(1900, 110, 2600, c, UP, 9, 95);
 }
 
 static void put16(FILE *f, int v) { fputc(v & 255, f); fputc((v >> 8) & 255, f); }
@@ -152,5 +180,57 @@ int main(int argc, char **argv)
     hit(0, b, 79, 95); hit(720, b, 84, 105); hit(1440, b, 83, 90); hit(1800, b, 81, 85); hit(2160, b, 79, 95);
     hit(2880, b, 79, 90); hit(3240, b, 84, 110); hit(3240, b, 88, 90);
     err |= end(d, "8-marimba-kellopeli");
+
+    static const MusicInstrument OLD_HARP =           /* mid2c:n GM 47 vertailuksi */
+        {MUS_TRIANGLE, 0.500f, 0.0020f, 1.2000f, 0.000f, 0.3000f, 0.500f, 0.000f, 5.50f, 0.0f, 0, 0.000f, 0.00f, MUS_FILTER_NONE, 1800.0f, 0.700f, 0.700f, 0.500f, 0.3000f, 1.000f, 0.00f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.3000f, 0.00f, 0.0000f, MUS_KIT_STANDARD, 0.000f, 5.00f, 1.000f, 0.500f, 0, 2.0000f, 0.000f, 0.600f, 0.0500f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f, 0, 0, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, 0, 0.300f, 0.600f, 0.000f, 0.00f, 0.500f, 0.500f, 0.000f};
+    begin(.25f);
+    song.inst[0] = OLD_HARP;
+    harp(0);
+    err |= end(d, "9-harppu-vanha");
+    begin(.25f);                                     /* harppu: pitkä sointi, näppäily keskeltä, pehmeä */
+    a = pluck(4.5f, .38f, .5f, .45f, .25f, .8f, 1);
+    harp(a);
+    err |= end(d, "9-harppu-uusi");
+
+    begin(.15f);                                     /* luuttu: suolikielet, pari kieltä per sävel, koppa */
+    a = pluck(1.8f, .16f, .55f, .75f, .6f, .12f, 1);
+    song.inst[a].unison = 2; song.inst[a].unison_detune = 5; song.inst[a].unison_width = .25f;
+    b = pluck(2.5f, .2f, .45f, .7f, .7f, .15f, .9f);
+    static const int MEL[] = { 69, 0, 72, 74, 76, 0, 77, 76, 74, 0, 71, 67, 69, 71, 72, 69, 69, 68, 69, 71, 68, 0, 64, 0, 69 };
+    static const int BAS[] = { 45, 52, 57, 48, 55, 60, 43, 50, 55, 45, 52, 57, 45, 52, 57, 40, 47, 52, 45 };
+    for (int i = 0; i < 25; i++) if (MEL[i]) hold((uint32_t)i * 210, i == 24 ? 2000 : 400, a, MEL[i], i % 6 ? 85 : 105);
+    for (int i = 0; i < 16; i++) hold((uint32_t)i * 315, 600, b, BAS[i], i % 3 ? 65 : 90);
+    hold(5040, 2000, b, 45, 95); hold(5040, 2000, b, 52, 70);
+    err |= end(d, "10-luuttu");
+
+    begin(.12f);                                     /* nailonkitara: soinnut Am G F E */
+    a = pluck(2.6f, .2f, .7f, .55f, .7f, .08f, 1);
+    static const int AM[] = { 45, 52, 57, 60, 64 }, GG[] = { 43, 50, 55, 59, 67 }, FF[] = { 41, 53, 57, 60, 65 }, EE[] = { 40, 47, 52, 56, 59, 64 };
+    strum(0, 800, a, AM, 5, 18, 100); strum(900, 800, a, GG, 5, 18, 95); strum(1800, 800, a, FF, 5, 18, 100);
+    strum(2700, 180, a, EE, 6, 10, 90); strum(3000, 180, a, EE, 6, 10, 80); strum(3300, 2600, a, EE, 6, 45, 115);
+    err |= end(d, "11-kitara");
+
+    begin(.2f);                                      /* cembalo: terävä kynsi lähellä tallaa, teräskielet */
+    a = pluck(3, .09f, .95f, .3f, .2f, .07f, 1);
+    song.inst[a].unison = 2; song.inst[a].unison_detune = 3; song.inst[a].unison_width = .4f;
+    static const int CR[] = { 60, 64, 67, 72, 76, 67, 72, 76, 60, 62, 69, 74, 77, 69, 74, 77, 59, 62, 67, 74, 77, 67, 74, 77 };
+    run(0, 145, 330, a, CR, 24, 100);
+    strum(3480, 2400, a, (const int[]){ 48, 60, 64, 67, 72 }, 5, 25, 100);
+    err |= end(d, "12-cembalo");
+
+    begin(.08f);                                     /* sähköbasso ja särökitara (drive ja suodatin kielen perään) */
+    a = pluck(2.5f, .15f, .6f, .6f, 0, .06f, 1.2f);
+    b = pluck(5, .12f, .9f, .25f, 0, .06f, .45f);
+    song.inst[b].drive = .9f; song.inst[b].filter = MUS_FILTER_LOW; song.inst[b].cutoff = 3500; song.inst[b].resonance = .8f;
+    static const int BL[] = { 40, 40, 52, 40, 43, 40, 45, 46, 40, 40, 52, 40, 47, 45, 43, 38 };
+    run(0, 190, 170, a, BL, 16, 110);
+    run(3040, 190, 170, a, BL, 16, 110);
+    for (int k = 0; k < 2; k++) {
+        static const int R[] = { 52, 55, 57, 50 };
+        static const int T[] = { 3040, 3800, 4560, 5700 }, L[] = { 700, 700, 1080, 360 };
+        for (int i = 0; i < 4; i++) hold((uint32_t)T[i], (uint32_t)L[i], b, R[i] + 7 * k, 105);
+    }
+    hold(6080, 1500, a, 40, 115); hold(6080, 1500, b, 52, 110); hold(6080, 1500, b, 59, 110);
+    err |= end(d, "13-basso-saro");
     return err;
 }

@@ -1352,6 +1352,68 @@ static void test_modal(void)
     CHECK(win_rms(abuf, 39690, 44100) < 1e-5);
 }
 
+/* kieli: vire koko alueella, sointi ajassaan, vaimennus, vibrato, unison ja linjojen riittävyys */
+static double note_pitch(const MusicInstrument *in, int note)   /* sentteinä oikeasta: Goertzel-huippu */
+{
+    static MusicEvent e[2];
+    double f = 440 * pow(2, (note - 69) / 12.0), best = 0, at = 0;
+    e[0] = (MusicEvent){ 0, MEV_ON, 0, (uint8_t)note, 100 };
+    e[1] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
+    play_bowed(in, e, 2, abuf);
+    for (double c = -30; c <= 30; c += .5) {
+        double g = goertzel(abuf, 0, 44100, f * pow(2, c / 1200));
+        if (g > best) { best = g; at = c; }
+    }
+    return at;
+}
+
+static void test_string(void)
+{
+    MusicInstrument in = plain(MUS_STRING);
+    in.decay = 4; in.strike = .2f; in.hardness = .8f; in.damp = .5f;
+    static const int NOTES[] = { 33, 45, 57, 64, 69, 76, 81, 88, 96 };
+    for (int i = 0; i < 9; i++) {
+        double c = note_pitch(&in, NOTES[i]);
+        CHECK(fabs(c) <= 2.5);
+        double p = win_peak(abuf, 0, 44100);
+        CHECK(p > .04 && p < .16);
+    }
+    in.decay = 1;                                            /* T60: puolessa sekunnissa -30 dB */
+    in.damp = 0; in.hardness = 0; in.strike = .5f;
+    play_note(&in, 100, 900);
+    double db = 20 * log10(win_rms(abuf, 22050, 24255) / win_rms(abuf, 0, 2205));
+    CHECK(db < -24 && db > -36);
+    in.decay = 3; in.hardness = 1; in.strike = .13f;         /* damp: ylä-äänet katoavat nopeammin */
+    double r[2];
+    for (int k = 0; k < 2; k++) {
+        in.damp = k ? .9f : .1f;
+        play_note(&in, 100, 990);
+        r[k] = goertzel(abuf, 17640, 35280, 3080) / goertzel(abuf, 17640, 35280, 440);
+    }
+    CHECK(r[0] > 5 * r[1]);
+    in.damp = .3f; in.vib_cents = 25; in.vib_rate = 6;       /* vibrato ei räjäytä silmukkaa */
+    in.body = 1;
+    play_note(&in, 127, 990);
+    CHECK(all_finite(abuf, 44100) && win_peak(abuf, 0, 44100) < .4);
+    in.vib_cents = 0;
+    MusicSong song = test_song();                            /* enemmän nuotteja kuin viivelinjoja */
+    static MusicEvent ev[31];
+    for (int i = 0; i < 30; i++) ev[i] = (MusicEvent){ (uint32_t)(i * 10), MEV_ON, 0, (uint8_t)(40 + i), 100 };
+    ev[30] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
+    song.ev = ev; song.count = 31; song.inst[0] = in;
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 44100);
+    CHECK(all_finite(abuf, 44100));
+    CHECK_INT(mds_voices(&mds), MDS_STRINGS);
+    song.inst[0].unison = 2; song.inst[0].unison_detune = 6; song.inst[0].unison_width = .5f;
+    song.count = 1;                                          /* unison: kaksi omaa kieltä */
+    mds_init(&mds, 44100, 5);
+    mds_play(&mds, &song);
+    render(&mds, abuf, 4410);
+    CHECK_INT(mds_voices(&mds), 2);
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -1476,6 +1538,7 @@ int main(void)
     test_wavetable();
     test_drone();
     test_modal();
+    test_string();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);
