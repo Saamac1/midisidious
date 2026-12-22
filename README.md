@@ -306,6 +306,10 @@ kit = orchestra
 | `filter_lfo` | -4–4 oktaavia: LFO avaa ja sulkee suodatinta (tarvitsee `filter`in) |
 | `unison`, `unison_detune`, `unison_width` | 1–7 ääntä nuottia kohden, vireet tasaisesti ±`unison_detune`/2 senttiä (0–100), stereoleveys 0–1; teho ennallaan. Jokainen ääni vie äänipaikan (40) |
 | `noise` | 0–1: kohinaa ennen suodatinta (tuuli, suhina, puhallus); 1 ≈ aallon tasoinen |
+| `wave = modal`, `material` | **kokeilu, vain C-versiossa:** isku soittaa kappaleen ominaisvärähtelyt (4–12 resonaattoria). `bell`, `bar` (kellopeli), `coin`, `blade`, `wood` (marimba), `plank` (ovi, arkku), `glass`, `stone`. `decay` on pisimmän soinnin kesto (s) ja `noise` iskun rahina; `sustain`, `detune`, FM ja sync eivät vaikuta |
+| `strike`, `hardness` | 0–0,5: iskukohta reunasta keskelle; 0–1: pehmeä nuija … kova metalli |
+| `scatter` | 0–1: joka isku vähän eri paikkaan ja vireeseen, joten toisto ei kuulosta kopiolta |
+| `creak`, `creak_var` | hankaus: nykäyksiä sekunnissa (0–2000, 0 = yksi isku) niin kauan kuin nuotti soi, ja niiden epätasaisuus 0–1. Noin 20–80 narisee, satoja kirskuu |
 | `drift` | senttejä (0–50): vire vaeltaa hitaasti ja satunnaisesti (0,6–1,4 Hz) nuoteittain, kuten jousiryhmän soittajien vireet |
 | `spread` | 0–1: jokainen nuotti saa satunnaisen stereosijainnin panoroinnin ±spread ympäriltä: ryhmä levittyy |
 | `scoop`, `scoop_time` | senttejä (0–100): sävel alkaa alakanttiin ja nousee paikalleen ajassa `scoop_time` (0–1 s, oletus 0,05) |

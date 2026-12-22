@@ -6,7 +6,7 @@
 #define PI 3.14159265358979f
 #define DRUM_GAIN 4.0f             /* suodatettu kohina on hiljaisempaa kuin täysi kantti */
 
-enum { W_SINE, W_TRI, W_SQUARE, W_SAW, W_NOISE, W_TABLE };
+enum { W_SINE, W_TRI, W_SQUARE, W_SAW, W_NOISE, W_TABLE, W_MODAL };
 enum { F_NONE, F_LOW, F_HIGH, F_BAND };
 
 /* ---- apufunktiot --------------------------------------------------------- */
@@ -453,6 +453,140 @@ static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw
     return x;
 }
 
+/* ---- modaalisynteesi (KOKEILU): isku tai hankaus herättää kappaleen ominaisvärähtelyt -------------
+ * Jokainen värähtely on yksi vaimeneva resonaattori: 2 kertolaskua ja 2 yhteenlaskua näytteeltä,
+ * heräte lisäksi. Taajuudet ovat suhteita nuotin säveleen, kestot suhteita soittimen decayhin. */
+typedef struct { int n; float ratio[MDS_MODES], t60[MDS_MODES], amp[MDS_MODES]; } Material;
+
+static const Material MATERIAL[MUS_MATERIALS] = {
+    /* kello: humina oktaavia alempana, pieni terssi, kvintti, oktaavi */
+    { 12, { .5f, 1, 1.183f, 1.506f, 2, 2.514f, 2.662f, 3.011f, 4.166f, 5.433f, 6.796f, 8.215f },
+          { 1, .6f, .45f, .35f, .4f, .18f, .15f, .13f, .09f, .07f, .05f, .04f },
+          { .5f, .8f, .9f, .4f, 1, .3f, .3f, .5f, .4f, .3f, .2f, .12f } },
+    /* metallitanko, päät vapaina: kellopeli, triangeli */
+    { 6,  { 1, 2.757f, 5.404f, 8.933f, 13.34f, 18.64f }, { 1, .6f, .35f, .2f, .12f, .08f },
+          { 1, .7f, .5f, .35f, .25f, .15f } },
+    /* kolikko: ohut kiekko, värähtelyt lähekkäisinä pareina (epäpyöreys -> huojunta) */
+    { 12, { 1, 1.006f, 1.73f, 1.742f, 2.33f, 3.91f, 3.932f, 4.11f, 6.30f, 6.36f, 8.6f, 10.1f },
+          { 1, .9f, .7f, .65f, .5f, .4f, .38f, .35f, .22f, .2f, .14f, .1f },
+          { .8f, .7f, 1, .8f, .6f, .7f, .6f, .5f, .4f, .4f, .3f, .2f } },
+    /* terä: pitkä levy, taivutus- ja vääntövärähtelyt sekaisin */
+    { 12, { 1, 1.52f, 2.757f, 3.06f, 4.61f, 5.404f, 6.17f, 8.93f, 9.30f, 11.2f, 13.34f, 15.9f },
+          { 1, .8f, .85f, .6f, .6f, .55f, .45f, .4f, .33f, .28f, .22f, .16f },
+          { .4f, .5f, .8f, .7f, 1, .9f, .8f, .8f, .7f, .6f, .5f, .4f } },
+    /* viritetty puulaatta: marimba */
+    { 4,  { 1, 3.93f, 9.24f, 15.4f }, { 1, .3f, .12f, .07f }, { 1, .5f, .3f, .15f } },
+    /* lautakappale: ovi, arkku, laatikko */
+    { 10, { 1, 1.42f, 1.78f, 2.31f, 2.9f, 3.63f, 4.4f, 5.35f, 6.7f, 8.2f },
+          { 1, .8f, .75f, .6f, .5f, .4f, .35f, .28f, .2f, .16f },
+          { 1, .8f, .9f, .6f, .7f, .5f, .5f, .4f, .3f, .25f } },
+    /* lasi: maljan reunavärähtelyt */
+    { 8,  { 1, 1.003f, 2.32f, 2.33f, 4.25f, 6.63f, 9.38f, 12.2f }, { 1, .9f, .6f, .55f, .35f, .2f, .12f, .08f },
+          { 1, .5f, .7f, .4f, .5f, .35f, .25f, .15f } },
+    /* kivi: tiheä ja vaimea */
+    { 9,  { 1, 1.35f, 1.92f, 2.43f, 3.1f, 3.9f, 5.2f, 6.6f, 8.4f }, { 1, .9f, .8f, .7f, .55f, .45f, .35f, .28f, .2f },
+          { .7f, .8f, 1, .8f, .8f, .6f, .5f, .4f, .3f } },
+};
+
+/* kertoimet säveltaajuudelle f; soinnin tila säilyy, joten taivutus ja vibrato toimivat kesken soinnin */
+static void modal_tune(const Mds *m, MdsVoice *v, float f)
+{
+    const Material *mt = &MATERIAL[v->material];
+    v->md_f = f;
+    for (int i = 0; i < v->nmode; i++) {
+        float fi = f * mt->ratio[i] * v->md_tune[i];
+        if (fi > .45f * (float)m->rate) { v->md_c1[i] = v->md_c2[i] = v->md_g[i] = 0.0f; continue; }
+        float w = 2.0f * PI * fi * m->inv_rate, r = exp_coef(v->md_t60 * mt->t60[i], m->rate);
+        v->md_c1[i] = 2.0f * r * cosf(w);
+        v->md_c2[i] = -r * r;
+        v->md_g[i] = v->md_amp[i] * sinf(w);          /* yksikköimpulssin vaste on md_amp · sin */
+    }
+}
+
+/* Hann-pulssin (kosketus) voimakkuus taajuudella f: pehmeä nuija ei herätä korkeita värähtelyjä */
+static float contact_level(float f, float sec)
+{
+    float x = f * sec;
+    if (x < .01f) return 1.0f;
+    if (fabsf(x - 1.0f) < .01f) return .5f;
+    return fabsf(sinf(PI * x) / (PI * x * (1.0f - x * x)));
+}
+
+static void modal_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel)
+{
+    v->material = in->material < MUS_MATERIALS ? in->material : 0;
+    const Material *mt = &MATERIAL[v->material];
+    float pos = in->strike, h = in->hardness + .3f * (vel - .7f);   /* kova lyönti on kirkkaampi */
+    if (in->scatter > 0.0f) pos += .2f * in->scatter * (rnd(m) - .5f);
+    if (pos < .02f) pos = .02f;
+    if (pos > .5f) pos = .5f;
+    if (h < 0.0f) h = 0.0f;
+    if (h > 1.0f) h = 1.0f;
+    float sec = .008f * powf(.0125f, h), sum = 0.0f;
+    v->nmode = (uint8_t)mt->n;
+    v->md_t60 = in->decay > .005f ? in->decay : .005f;
+    for (int i = 0; i < mt->n; i++) {
+        float f = v->fbase * mt->ratio[i];
+        v->md_tune[i] = 1.0f;
+        v->md_amp[i] = mt->amp[i] * fabsf(sinf(PI * (float)(i + 1) * pos));
+        if (in->scatter > 0.0f) {
+            v->md_tune[i] += .02f * in->scatter * (rnd(m) - .5f);
+            v->md_amp[i] *= 1.0f + in->scatter * (rnd(m) - .5f);
+        }
+        if (f < .45f * (float)m->rate) sum += v->md_amp[i] * contact_level(f, sec);
+    }
+    if (sum < .02f) sum = .02f;                       /* taso ei riipu materiaalista eikä nuijasta */
+    for (int i = 0; i < mt->n; i++) v->md_amp[i] *= 1.5f / sum;
+    modal_tune(m, v, v->fbase);
+    v->ex_len = (uint32_t)(sec * (float)m->rate);
+    if (v->ex_len < 2) v->ex_len = 2;
+    v->ex_amp = 1.0f;
+    v->ex_noise = v->nz = in->noise;
+    v->creak = in->creak;
+    v->creak_var = in->creak_var;
+    v->sustain = 1.0f;                                /* vaimeneminen tulee resonaattoreista */
+    v->stage = 0;
+    if (v->creak <= 0.0f) {                           /* yksi isku: ääni loppuu, kun sointi on ohi */
+        v->attack = 0.0f;
+        v->len = (uint32_t)((v->md_t60 + .02f) * (float)m->rate);
+    }
+}
+
+/* hankauksen seuraava nykäys: nopeus vaeltaa, väli ja voima vaihtelevat (tarttuu ja irtoaa) */
+static void creak_next(Mds *m, MdsVoice *v)
+{
+    float var = v->creak_var;
+    if (rnd(m) < .08f) v->creak_b = var * (2.4f * rnd(m) - 1.2f);
+    v->creak_a += .12f * (v->creak_b - v->creak_a);
+    float gap = (float)m->rate / (v->creak * exp2f(v->creak_a)) * (1.0f + .5f * var * (rnd(m) - .5f));
+    v->ex_next = v->n + (gap < 2.0f ? 2u : (uint32_t)gap);
+    v->ex_n = 0;
+    v->ex_amp = (1.0f - .7f * var * rnd(m)) * exp2f(-.5f * v->creak_a);
+    v->nz = v->ex_noise * v->ex_amp;
+}
+
+static float modal_sample(Mds *m, MdsVoice *v, float f)
+{
+    if (v->n % FILTER_STEP == 0 && fabsf(f - v->md_f) > 1e-5f * f) modal_tune(m, v, f);
+    if (v->creak > 0.0f && v->gate && v->n >= v->ex_next) creak_next(m, v);
+    float x = 0.0f, y = 0.0f;
+    if (v->ex_n < v->ex_len) {                         /* kosketus: Hann-pulssi, pinta-ala 1 */
+        x = v->ex_amp * (1.0f - cosf(2.0f * PI * ((float)v->ex_n + .5f) / (float)v->ex_len)) / (float)v->ex_len;
+        v->ex_n++;
+    }
+    for (int i = 0; i < v->nmode; i++) {
+        float o = v->md_c1[i] * v->md_y1[i] + v->md_c2[i] * v->md_y2[i] + v->md_g[i] * x;
+        v->md_y2[i] = v->md_y1[i];
+        v->md_y1[i] = undenorm(o);
+        y += o;
+    }
+    if (v->nz > 1e-4f) {                               /* pinnan rahina: lyhyt kohina iskun mukana */
+        y += v->nz * (2.0f * rnd(m) - 1.0f);
+        v->nz *= 1.0f - 350.0f * m->inv_rate;          /* noin 20 ms / -60 dB */
+    }
+    return y;
+}
+
 static float voice_sample(Mds *m, MdsVoice *v)
 {
     float t = (float)v->n * m->inv_rate, x;
@@ -481,6 +615,9 @@ static float voice_sample(Mds *m, MdsVoice *v)
     }
     if (v->wave == W_NOISE) {
         x = rnd(m) * 2.0f - 1.0f;
+    } else if (v->wave == W_MODAL) {
+        if (v->lfo_depth > 0.0f) f += v->lfo_depth * vib_lfo(v, mt);
+        x = modal_sample(m, v, f);
     } else {
         if (v->perc && v->f1 > 0.0f) {         /* rummun pudottava sävel: f0 · (f1 / f0)^(t / kesto) */
             if (v->sw_f0 != v->f0 || v->sw_f1 != v->f1) {   /* log2 vain, kun sävelet muuttuvat */
@@ -823,6 +960,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->wave = W_SAW;
 #endif
     }
+    if (in->wave == MUS_MODAL) v->wave = W_MODAL;
     v->pw = in->pw;
     v->pwm = in->pwm;
     v->pwm_rate = in->pwm_rate;
@@ -839,6 +977,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->transpose = (int8_t)in->transpose;
     v->fbase = note_hz(note + in->transpose);
     v->f0 = v->fbase;
+    if (v->wave == W_MODAL) modal_on(m, v, in, vel);
     if (in->arp > 0.0f) { v->arp = 1; v->arp_note = (uint8_t)note; v->arp_rate = in->arp; }
     else if (in->glide > 0.0f && m->last_f[ch] > 0.0f) {   /* liuku edellisestä nuotista */
         v->glide = in->glide;
@@ -856,7 +995,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->sync_env = in->sync_env;
         v->sync_dec = in->sync_decay;
     }
-    if ((in->fm_index > 0.0f || in->fm_env != 0.0f || in->fm_vel > 0.0f) && in->wave != MUS_NOISE) {
+    if ((in->fm_index > 0.0f || in->fm_env != 0.0f || in->fm_vel > 0.0f) && in->wave != MUS_NOISE && in->wave != MUS_MODAL) {
         v->fm = 1;                                           /* FM: 2 operaattoria (OPL2-tyyli) */
         v->fm_ratio = in->fm_ratio > 0.0f ? in->fm_ratio : 1.0f;
         v->fm_base = in->fm_index + in->fm_vel * vel;
@@ -891,7 +1030,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->mod_b = 2.0f * rnd(m) - 1.0f;
         mod_update(m, v, 0.0f);
     }
-    v->noise = in->noise;
+    if (v->wave != W_MODAL) v->noise = in->noise;
     if (in->scoop > 0.0f && in->wave != MUS_NOISE) {         /* jousen isku */
         v->scoop_oct = -in->scoop / 1200.0f;
         v->scoop_t = in->scoop_time > 0.0f ? in->scoop_time : .05f;
@@ -908,7 +1047,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         v->filtered = 1;
         biquad_set(&v->flt, F_BAND, v->fbase * 4.0f, 1.5f, m->rate);
     }
-    if (in->detune > 0.0f && in->wave != MUS_NOISE) {
+    if (in->detune > 0.0f && in->wave != MUS_NOISE && in->wave != MUS_MODAL) {
         v->det = powf(2.0f, in->detune / 2400.0f);
         v->ph2 = rnd(m);
     }

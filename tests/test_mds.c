@@ -1103,7 +1103,6 @@ static void test_retrigger(void)
     CHECK(win_rms(abuf, 44100 - 4410, 44100) < 1e-3);                        /* ja päättyy */
 }
 
-#if MDS_WAVETABLE
 /* osasävelen taso (Goertzel) vasemmasta kanavasta */
 static double goertzel(const float *st, int from, int to, double hz)
 {
@@ -1112,6 +1111,7 @@ static double goertzel(const float *st, int from, int to, double hz)
     return sqrt(s1 * s1 + s2 * s2 - w * s1 * s2) / (to - from);
 }
 
+#if MDS_WAVETABLE
 static void play_table(int table, int table2, float morph, int note, float *out)
 {
     static MusicEvent EV[3];
@@ -1319,6 +1319,39 @@ static void test_section(void)
     CHECK(fabs(b1 - 1) > .01 || fabs(b2 - 1) > .01);
 }
 
+/* modaalisynteesi: materiaalit, iskun kovuus, vire, hajonta ja hankaus */
+static void test_modal(void)
+{
+    MusicInstrument in = plain(MUS_MODAL);
+    in.decay = .8f; in.strike = .3f; in.hardness = .7f;
+    double lo = 1e9, hi = 0;
+    for (int k = 0; k < MUS_MATERIALS; k++) {               /* kaikki soivat, tasot lähellä toisiaan */
+        in.material = (uint8_t)k;
+        play_note(&in, 100, 900);
+        double p = win_peak(abuf, 0, 44100);
+        CHECK(all_finite(abuf, 44100));
+        if (p < lo) lo = p;
+        if (p > hi) hi = p;
+        CHECK(win_rms(abuf, 38000, 44100) < .01 * win_rms(abuf, 0, 4410));   /* sointi on ohi decayssa */
+    }
+    CHECK(lo > .04 && hi < .15 && hi < 2 * lo);          /* taso 0,1 */
+    CHECK(mds_voices(&mds) == 0);
+    in.material = MUS_MAT_WOOD;                              /* vire: A4 = 440 Hz */
+    play_note(&in, 100, 900);
+    CHECK(goertzel(abuf, 0, 22050, 440) > 10 * goertzel(abuf, 0, 22050, 466.16));
+    in.material = MUS_MAT_BAR; in.hardness = 0;              /* pehmeä nuija on tummempi */
+    play_note(&in, 100, 900);
+    double soft = goertzel(abuf, 0, 8820, 1213) / goertzel(abuf, 0, 8820, 440);
+    in.hardness = 1;
+    play_note(&in, 100, 900);
+    CHECK(goertzel(abuf, 0, 8820, 1213) / goertzel(abuf, 0, 8820, 440) > 5 * soft);
+    in.material = MUS_MAT_PLANK; in.decay = .1f; in.creak = 30; in.creak_var = .5f;   /* hankaus: koko nuotin ajan */
+    play_note(&in, 100, 700);
+    CHECK(all_finite(abuf, 44100));
+    CHECK(win_rms(abuf, 22050, 30000) > .3 * win_rms(abuf, 4410, 13230));
+    CHECK(win_rms(abuf, 39690, 44100) < 1e-5);
+}
+
 static void test_stop_and_voices(void)
 {
     MusicSong song = test_song();
@@ -1442,6 +1475,7 @@ int main(void)
     test_drum_quality();
     test_wavetable();
     test_drone();
+    test_modal();
     test_stop_and_voices();
     test_songs();
     printf("%d tarkistusta, %d virhettä\n", checks, fails);

@@ -105,8 +105,10 @@ DRUM_CH = 9
 
 WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": (0, .125),
          "triangle": (1, .5), "saw": (2, .5), "sine": (3, .5), "noise": (4, .5), "drums": (5, .5),
-         "fm": (3, .5), "table": (6, .5)}                  # fm = sini kantajana (FM:n määrä fm_index)
-WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS", "MUS_TABLE"]
+         "fm": (3, .5), "table": (6, .5), "modal": (7, .5)}                  # fm = sini kantajana (FM:n määrä fm_index)
+WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS", "MUS_TABLE", "MUS_MODAL"]
+# wave = modal (KOKEILU): materiaalit MUS_MAT_* järjestyksessä
+MATERIALS = ["bell", "bar", "coin", "blade", "wood", "plank", "glass", "stone"]
 # wave = table: aallot (midisidious.c, wt_harm) – vokaalit ja urkurekisterit
 TABLES = (["a", "e", "i", "o", "u", "principal", "flute", "plenum", "drawbar", "reed"] +
           ["%s%d" % (s, n) for s in ("digi", "metal", "glass", "pulse") for n in range(1, 7)])
@@ -129,7 +131,8 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "vibrato_tone": (0, 4), "scoop": (0, 100), "scoop_time": (0, 1),
               "drift": (0, 50), "spread": (0, 1), "morph": (0, 1), "morph_env": (-1, 1),
               "morph_decay": (0, 10), "sweep": (0, 1), "mod_rate": (0, 20), "morph_lfo": (-1, 1),
-              "filter_lfo": (-4, 4), "unison_detune": (0, 100), "unison_width": (0, 1), "noise": (0, 1)}
+              "filter_lfo": (-4, 4), "unison_detune": (0, 100), "unison_width": (0, 1), "noise": (0, 1),
+              "strike": (0, .5), "hardness": (0, 1), "scatter": (0, 1), "creak": (0, 2000), "creak_var": (0, 1)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -152,9 +155,11 @@ WT_DEFAULT = {"table": "a", "table2": "none", "morph": 0, "morph_env": 0, "morph
 # dronet: hidas LFO, unison, kohinakerros (oletukset pois)
 PPG_DEFAULT = {"sweep": 0, "mod_rate": 0, "mod_shape": "sine", "morph_lfo": 0, "filter_lfo": 0,
                "unison": 1, "unison_detune": 0, "unison_width": 0, "noise": 0}
+MODAL_KEYS = ("strike", "hardness", "scatter", "creak", "creak_var")
+MODAL_DEFAULT = {"material": "bell", **dict(zip(MODAL_KEYS, (.3, .6, 0, 0, .5)))}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48), "unison": (1, 7)}
-CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2", "mod_shape", "bank"}
+CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2", "mod_shape", "bank", "material"}
 KITS = ["standard", "orchestra"]                           # MUS_KIT_* järjestyksessä
 KIT_C = ["MUS_KIT_STANDARD", "MUS_KIT_ORCHESTRA"]
 ORCHESTRA_KIT = 48                                         # GS: rumpukanavan soitin 48 (1-pohjaisesti 49)
@@ -455,7 +460,7 @@ def default_instrument(program, ch):
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
                 "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT,
-                "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT}
+                "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT, **MODAL_DEFAULT}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
     return {"wave": w, "attack": a, "decay": d, "sustain": s, "release": r, "volume": vol,
@@ -464,7 +469,8 @@ def default_instrument(program, ch):
             **dict(zip(TONE_KEYS, GM_TONE[(program or 0) // 8])),
             **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
             "kit": "standard", **EXTRA_DEFAULT, "reverb": FAMILY_REVERB.get((program or 0) // 8, .5),
-            **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT, **GM_PROGRAM.get(program or 0, {})}
+            **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT, **MODAL_DEFAULT,
+            **GM_PROGRAM.get(program or 0, {})}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -592,6 +598,10 @@ def parse_value(path, sec, key, raw):
     if key == "mod_shape":
         if raw not in MOD_SHAPES:
             raise MidiError("%s: [%s] tuntematon mod_shape = %s (on: %s)" % (path, sec, raw, ", ".join(MOD_SHAPES)))
+        return raw
+    if key == "material":
+        if raw not in MATERIALS:
+            raise MidiError("%s: [%s] tuntematon material = %s (on: %s)" % (path, sec, raw, ", ".join(MATERIALS)))
         return raw
     if key in ("table", "table2"):
         names = TABLES + (list(SERIES) if key == "table" else ["none"])
@@ -780,7 +790,8 @@ def c_inst(i):
             "%s, %.1ff, %.3ff, %.3ff, %.3ff, %.4ff, %.3ff, %.2ff, "
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
             "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff, "
-            "%d, %d, %.3ff, %.3ff, %.3ff, %d, %.3ff, %d, %.3ff, %.3ff, %d, %.2ff, %.3ff, %.3ff}") % (
+            "%d, %d, %.3ff, %.3ff, %.3ff, %d, %.3ff, %d, %.3ff, %.3ff, %d, %.2ff, %.3ff, %.3ff, "
+            "%d, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
@@ -790,7 +801,8 @@ def c_inst(i):
         *(i[k] for k in FM_KEYS), *(i[k] for k in BOW_KEYS),
         *tables(i), *(i[k] for k in WT_KEYS),
         1 if i["table"] in SERIES else int(i["sweep"]), i["mod_rate"], MOD_SHAPES.index(i["mod_shape"]),
-        i["morph_lfo"], i["filter_lfo"], i["unison"], i["unison_detune"], i["unison_width"], i["noise"])
+        i["morph_lfo"], i["filter_lfo"], i["unison"], i["unison_detune"], i["unison_width"], i["noise"],
+        MATERIALS.index(i["material"]), *(i[k] for k in MODAL_KEYS))
 
 
 def tables(i):

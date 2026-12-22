@@ -57,7 +57,8 @@ def write_mid(data, cfg=None):
     return f.name
 
 
-WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f"                                 # c_inst: wavetable-avaimet (oletus)
+MODAL_OFF = "0, 0.300f, 0.600f, 0.000f, 0.00f, 0.500f"   # modaaliavaimet (oletus)
+WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, " + MODAL_OFF                                 # c_inst: wavetable-avaimet (oletus)
 BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f, " + WT_OFF   # jouset pois
 FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f, " + BOW_OFF   # FM pois ja jousiavaimet pois
 PIANO_FM = "1.0000f, 0.000f, 1.200f, 0.0800f, 0.000f, 0.000f, " + BOW_OFF  # oletuspiano: FM-vasaraisku
@@ -372,7 +373,7 @@ class Mid2cTest(unittest.TestCase):
                "noise = 0.1\n")
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(
-            ", 10, 15, 0.500f, 0.000f, 0.500f, 1, 0.200f, 1, -0.300f, 1.500f, 5, 20.00f, 0.800f, 0.100f}"))
+            ", 10, 15, 0.500f, 0.000f, 0.500f, 1, 0.200f, 1, -0.300f, 1.500f, 5, 20.00f, 0.800f, 0.100f, %s}" % MODAL_OFF))
         cfg = "[1]\nwave = table\ntable = o\ntable2 = digi3\nsweep = 1\n"     # oma väli: o .. digi3
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         self.assertIn(", 3, 12, 0.000f, 0.000f, 0.500f, 1, ", mid2c.c_inst(song["insts"][0]))
@@ -384,6 +385,16 @@ class Mid2cTest(unittest.TestCase):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
 
+    def test_modal(self):
+        data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
+        cfg = ("[1]\nwave = modal\nmaterial = plank\nstrike = 0.2\nhardness = 0.4\nscatter = 0.5\n"
+               "creak = 35\ncreak_var = 0.7\n")
+        c = mid2c.c_inst(self.convert(data, cfg)["insts"][0])
+        self.assertTrue(c.startswith("{MUS_MODAL,"), c)
+        self.assertTrue(c.endswith(", 5, 0.200f, 0.400f, 0.500f, 35.00f, 0.700f}"), c)
+        with self.assertRaisesRegex(mid2c.MidiError, "tuntematon material = juusto"):
+            self.convert(data, "[1]\nmaterial = juusto\n")
+
     def test_wavetable(self):
         for p, t in ((16, "drawbar"), (19, "plenum"), (20, "reed"), (52, "a"), (53, "o")):   # urut ja kuoro
             i = mid2c.default_instrument(p, 0)
@@ -393,9 +404,9 @@ class Mid2cTest(unittest.TestCase):
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         c = mid2c.c_inst(song["insts"][0])
         self.assertTrue(c.startswith("{MUS_TABLE,"))
-        self.assertTrue(c.endswith(", 6, 3, 0.300f, -0.500f, 2.000f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f}"), c)
+        self.assertTrue(c.endswith(", 6, 3, 0.300f, -0.500f, 2.000f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, %s}" % MODAL_OFF), c)
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), "[1]\nwave = table\ntable = u\n")
-        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 4, 4, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f}"))   # table2 = sama
+        self.assertTrue(mid2c.c_inst(song["insts"][0]).endswith(", 4, 4, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, %s}" % MODAL_OFF))   # table2 = sama
 
     def test_bowed(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
