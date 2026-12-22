@@ -124,6 +124,7 @@ typedef struct {
     float   creak, creak_var;  /* Hz: hankaus, nykäyksiä sekunnissa nuotin ajan (0 = yksi isku); 0..1 epätasaisuus */
     float   damp;              /* MUS_STRING 0..1: ylä-äänet vaimenevat nopeammin (0 teräs .. 1 suoli) */
     float   body;              /* MUS_STRING 0..1: kaikukopan resonanssit */
+    float   stiff;             /* MUS_STRING 0..1: jäykkyys, ylä-äänet hieman yläkanttiin (teräs, cembalo) */
 } MusicInstrument;
 
 typedef struct {
@@ -213,6 +214,7 @@ typedef struct {
     uint8_t  line;                           /* 1..MDS_STRINGS, 0 = ei linjaa */
     uint32_t ks_pos, ks_len;
     float    ks_g, ks_s, ks_c, ks_x1, ks_ax, ks_ay, ks_damp, ks_body;
+    float    ks_stiff, ks_d, ks_dx[4], ks_dy[4];   /* jäykkyys: 4 all-passia silmukassa */
     float    gl, gr;
     uint32_t n, len, rel_n;
 } MdsVoice;

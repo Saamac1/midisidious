@@ -630,6 +630,16 @@ static void string_tune(const Mds *m, MdsVoice *v, float f)
     v->ks_g = expf(l60 / (f * v->md_t60)) / sqrtf(1.0f - 2.0f * a * (1.0f - cosf(w)));
     if (v->ks_g > .99999f) v->ks_g = .99999f;
     float d = rate / f - atan2f(v->ks_s * sinf(w), 1.0f - v->ks_s + v->ks_s * cosf(w)) / w;
+    v->ks_d = 0.0f;
+    if (v->ks_stiff > 0.0f) {                            /* viive enintään 40 % jaksosta: korkeat kielet vähemmän */
+        float lim = .1f * d, p = .75f * v->ks_stiff;     /* all-passin viive on (1 + p) / (1 - p) */
+        if (lim < 1.05f) p = 0.0f;
+        else if ((1.0f + p) / (1.0f - p) > lim) p = (lim - 1.0f) / (lim + 1.0f);
+        if (p > 0.0f) {
+            v->ks_d = -p;
+            d -= 4.0f * (w + 2.0f * atan2f(p * sinf(w), 1.0f - p * cosf(w))) / w;
+        }
+    }
     if (d > (float)(MDS_STRING_LEN - 2)) d = (float)(MDS_STRING_LEN - 2);
     if (d < 2.5f) d = 2.5f;
     float fr = d - (float)v->ks_len;
@@ -649,6 +659,9 @@ static void string_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel)
     v->md_t60 = in->decay > .02f ? in->decay : .02f;
     v->ks_damp = in->damp;
     v->ks_body = in->body;
+    v->ks_stiff = in->stiff;
+    memset(v->ks_dx, 0, sizeof v->ks_dx);
+    memset(v->ks_dy, 0, sizeof v->ks_dy);
     v->ks_len = 0;
     v->ks_x1 = v->ks_ax = v->ks_ay = 0.0f;
     string_tune(m, v, v->f0);
@@ -697,6 +710,12 @@ static float string_sample(Mds *m, MdsVoice *v, float f)
     float x = b[(v->ks_pos - v->ks_len) & (MDS_STRING_LEN - 1)];
     float lp = v->ks_g * ((1.0f - v->ks_s) * x + v->ks_s * v->ks_x1);
     v->ks_x1 = x;
+    if (v->ks_d < 0.0f)
+        for (int i = 0; i < 4; i++) {                    /* dispersio: matalat viivästyvät enemmän kuin korkeat */
+            float o = v->ks_d * (lp - v->ks_dy[i]) + v->ks_dx[i];
+            v->ks_dx[i] = lp;
+            v->ks_dy[i] = lp = undenorm(o);
+        }
     float y = v->ks_c * (lp - v->ks_ay) + v->ks_ax;      /* all-pass: murto-osa näytteestä */
     v->ks_ax = lp;
     v->ks_ay = undenorm(y);

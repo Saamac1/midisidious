@@ -1378,6 +1378,13 @@ static void test_string(void)
         double p = win_peak(abuf, 0, 44100);
         CHECK(p > .04 && p < .16);
     }
+    in.stiff = 1;                                            /* jäykkä kieli: perussävel vireessä … */
+    for (int i = 0; i < 9; i++) { CHECK(fabs(note_pitch(&in, NOTES[i])) <= 2.5); CHECK(all_finite(abuf, 44100)); }
+    in.stiff = .5f; in.damp = .2f;
+    note_pitch(&in, 72);                                     /* … ja 12. osasävel noin 30 senttiä yläkantissa */
+    double p12 = 12 * 440 * pow(2, 3 / 12.0);
+    CHECK(goertzel(abuf, 0, 22050, p12 * pow(2, 32 / 1200.0)) > 5 * goertzel(abuf, 0, 22050, p12));
+    in.stiff = 0; in.damp = .5f;
     in.decay = 1;                                            /* T60: puolessa sekunnissa -30 dB */
     in.damp = 0; in.hardness = 0; in.strike = .5f;
     play_note(&in, 100, 900);
