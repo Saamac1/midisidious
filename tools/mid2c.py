@@ -109,7 +109,7 @@ WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": 
          "string": (8, .5)}                  # fm = sini kantajana (FM:n määrä fm_index)
 WAVE_C = ["MUS_PULSE", "MUS_TRIANGLE", "MUS_SAW", "MUS_SINE", "MUS_NOISE", "MUS_DRUMS", "MUS_TABLE", "MUS_MODAL",
           "MUS_STRING"]
-# wave = modal (KOKEILU): materiaalit MUS_MAT_* järjestyksessä
+# wave = modal: materiaalit MUS_MAT_* järjestyksessä
 MATERIALS = ["bell", "bar", "coin", "blade", "wood", "plank", "glass", "stone"]
 # wave = table: aallot (midisidious.c, wt_harm) – vokaalit ja urkurekisterit
 TABLES = (["a", "e", "i", "o", "u", "principal", "flute", "plenum", "drawbar", "reed"] +
@@ -135,7 +135,7 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "morph_decay": (0, 10), "sweep": (0, 1), "mod_rate": (0, 20), "morph_lfo": (-1, 1),
               "filter_lfo": (-4, 4), "unison_detune": (0, 100), "unison_width": (0, 1), "noise": (0, 1),
               "strike": (0, .5), "hardness": (0, 1), "scatter": (0, 1), "creak": (0, 2000), "creak_var": (0, 1),
-              "damp": (0, 1), "body": (0, 1), "stiff": (0, 1)}
+              "damp": (0, 1), "body": (0, 1), "stiff": (0, 1), "octave": (0, 1)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -158,8 +158,8 @@ WT_DEFAULT = {"table": "a", "table2": "none", "morph": 0, "morph_env": 0, "morph
 # dronet: hidas LFO, unison, kohinakerros (oletukset pois)
 PPG_DEFAULT = {"sweep": 0, "mod_rate": 0, "mod_shape": "sine", "morph_lfo": 0, "filter_lfo": 0,
                "unison": 1, "unison_detune": 0, "unison_width": 0, "noise": 0}
-MODAL_KEYS = ("strike", "hardness", "scatter", "creak", "creak_var", "damp", "body", "stiff")
-MODAL_DEFAULT = {"material": "bell", **dict(zip(MODAL_KEYS, (.3, .6, 0, 0, .5, .5, 0, 0)))}
+MODAL_KEYS = ("strike", "hardness", "scatter", "creak", "creak_var", "damp", "body", "stiff", "octave")
+MODAL_DEFAULT = {"material": "bell", **dict(zip(MODAL_KEYS, (.3, .6, 0, 0, .5, .5, 0, 0, 0)))}
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48), "unison": (1, 7)}
 CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2", "mod_shape", "bank", "material"}
@@ -200,6 +200,12 @@ def _soft(cutoff, key=0.0):
     return _t(filter="low", cutoff=cutoff, resonance=.707, filter_key=key, filter_env=0, filter_vel=0)
 
 
+# näpätty kieli (Karplus–Strong): kaikki muu pois, sointi vaimenee kielessä
+STRING = _t(wave="string", attack=0, vibrato=0, detune=0, sub=0, drive=0, filter="none",
+            filter_env=0, filter_vel=0, noise=.06, scatter=.15)
+# modaalisynteesi: isku soittaa kappaleen ominaisvärähtelyt
+MODAL = _t(wave="modal", attack=0, vibrato=0, detune=0, sub=0, filter="none", filter_env=0, filter_vel=0)
+
 
 GM_PROGRAM = {
     # piano
@@ -212,18 +218,18 @@ GM_PROGRAM = {
           tremolo=.15, tremolo_rate=4, fm_index=.35, fm_env=2, fm_decay=.5, fm_vel=1.3),
     5: _t(wave="fm", detune=8, decay=1.0, sustain=.3, release=.3, volume=1.6,   # FM-piano
           **_soft(3500, .5), fm_index=.7, fm_env=2.7, fm_decay=.3, fm_vel=2),
-    6: _t(wave="pulse12", decay=.6, sustain=0, cutoff=4000, filter_env=1, filter_decay=.1),  # cembalo
+    6: _t(**{**STRING, "noise": .3}, decay=2.2, release=.06, strike=.13, hardness=.95, damp=.5, body=.45,   # cembalo:
+          stiff=.4, octave=.45, volume=0.78),                                       # 8' ja 4', jäykät kielet
     7: _t(wave="pulse12", decay=.3, sustain=.2, cutoff=1500, resonance=3,        # clavinet
           filter_env=2.5, filter_decay=.12, filter_vel=1.5),
     # kellot ja mallet-soittimet
     8: _t(wave="fm", fm_ratio=4, fm_index=.2, fm_env=1.3, fm_decay=.3, decay=.8, release=.4,    # celesta
           **_soft(7000)),
-    9: _t(wave="fm", fm_ratio=3.5, fm_index=1, fm_env=1.3, fm_decay=.6, decay=1.2, release=.5,  # kellopeli
-          **_soft(7000)),
+    9: _t(**MODAL, material="bar", decay=2, release=1.2, strike=.3, hardness=.75, scatter=.05, volume=0.95),   # kellopeli
     10: _t(ring=3, ring_mix=.2, decay=.9),                                       # soittorasia
     11: _t(wave="fm", fm_ratio=4, fm_index=.2, fm_env=1, fm_decay=.4,           # vibrafoni
            decay=1.8, release=.6, tremolo=.35, tremolo_rate=5.5, **_soft(5000)),
-    12: _t(wave="fm", fm_ratio=3.9, fm_env=2, fm_decay=.05, decay=.5, **_soft(4000)),  # marimba
+    12: _t(**MODAL, material="wood", decay=.9, release=.5, strike=.4, hardness=.45, scatter=.1, volume=0.55),  # marimba
     13: _t(ring=3, ring_mix=.15, decay=.25),                                     # ksylofoni
     14: _t(wave="fm", fm_ratio=3.5, fm_index=1.3, fm_env=2, fm_decay=2, decay=3.0, release=1.0,  # putkikellot
            **_soft(5000)),
@@ -243,22 +249,20 @@ GM_PROGRAM = {
     22: _t(wave="pulse12", vibrato=15, attack=.03, cutoff=2500, filter_vel=1, detune=0),   # huuliharppu
     23: _t(wave="pulse25", detune=14),                                           # bandoneon
     # kitarat
-    24: _t(cutoff=1500, filter_env=1.5),                                         # nailon
+    24: _t(**STRING, decay=2.6, release=.08, strike=.2, hardness=.7, damp=.55, body=.7, volume=0.86),   # nailon
     25: _t(cutoff=2500, detune=5),                                               # teräs
     26: _t(cutoff=900, filter_env=1),                                            # jazz
     27: _t(decay=.6, cutoff=2000, filter_env=1.5),                               # puhdas sähkö
     28: _t(decay=.12, sustain=0, cutoff=800, filter_decay=.05),                  # vaimennettu
     29: _t(wave="saw", drive=.7, decay=.3, sustain=.7, cutoff=3000, filter_env=0,   # särö
            resonance=1.2, detune=6),
-    30: _t(wave="saw", drive=1.0, decay=.3, sustain=.8, cutoff=2500, filter_env=0,  # distortion
-           resonance=1.5, detune=10, sub=.3),
+    30: _t(**{**STRING, "drive": .9, "filter": "low"}, decay=5, release=.06, strike=.12, hardness=.9,   # distortion
+           damp=.25, cutoff=3500, resonance=.8, filter_key=0, volume=0.76),
     31: _t(wave="sine", decay=1.0, sustain=0, filter="none"),                    # huiluäänet
     # bassot
-    32: _t(sub=.3, drive=.2, decay=.5, sustain=.4),                              # kontrabasso (jazz)
-    33: _t(wave="pulse25", filter="low", cutoff=500, resonance=1.2, filter_key=.5,  # sormibasso
-           filter_env=1.5, filter_decay=.12, filter_vel=1, sub=.4, drive=.3),
-    34: _t(wave="pulse25", filter="low", cutoff=800, filter_key=.5, filter_env=2,   # plektrabasso
-           filter_decay=.08, filter_vel=1, sub=.3, drive=.4),
+    32: _t(**STRING, decay=1.6, release=.1, strike=.25, hardness=.45, damp=.75, body=.6, volume=1.10),  # kontrabasso (jazz)
+    33: _t(**STRING, decay=2.5, release=.06, strike=.15, hardness=.6, damp=.6, volume=1.75),            # sormibasso
+    34: _t(**STRING, decay=2.5, release=.06, strike=.1, hardness=.85, damp=.45, volume=1.17),           # plektrabasso
     35: _t(sub=.3, glide=.06, vibrato=8, drive=.25),                             # nauhaton
     36: _t(wave="pulse12", filter="low", cutoff=600, resonance=3, filter_env=3,  # slap 1
            filter_decay=.07, filter_vel=1.5, sub=.3, drive=.3, decay=.25, sustain=.3),
@@ -280,7 +284,7 @@ GM_PROGRAM = {
     44: _t(**BOWED, tremolo=.6, tremolo_rate=9, vibrato_delay=.45, vibrato_tone=.35,   # tremolojouset
           scoop=6, drift=4, spread=.4),
     45: _t(**PLUCK, decay=.3, release=.1, filter_env=1.5, filter_decay=.15),     # pizzicato
-    46: _t(**PLUCK, wave="triangle", decay=1.2, release=.3, filter="none"),      # harppu
+    46: _t(**STRING, decay=4.5, release=.8, strike=.3, hardness=.7, damp=.34, body=.15, volume=0.42),   # harppu
     47: _t(**PLUCK, wave="triangle", decay=.8, release=.3, filter="none", sub=.3),   # patarummut
     # yhtyeet ja kuorot
     48: _t(**BOWED, vibrato_delay=.65, vibrato_tone=.45, scoop=6, drift=5, spread=.6),                        # jousisto
@@ -395,13 +399,11 @@ BRASS_FM = _t(fm_vel=.8, fm_env=-.5, fm_decay=.15)                  # aukeaa isk
 # resonoivat SID-bassot jätetty pois: niiden suodatin karsii FM:n yläsävelet.
 GM_HYBRID = {
     0: HAMMER,                                                      # flyygeli
-    6: dict(PLUCK_FM, fm_ratio=3),                                  # cembalo
     7: dict(PLUCK_FM, fm_env=2, fm_decay=.04),                      # clavinet
-    **{p: PLUCK_FM for p in (24, 26)},                              # nailon, jazz
+    26: PLUCK_FM,                                                   # jazz
     25: dict(PLUCK_FM, fm_ratio=3),                                 # teräskielinen
     28: dict(PLUCK_FM, fm_decay=.03),                               # vaimennettu
-    46: dict(PLUCK_FM, fm_env=.6),                                  # harppu
-    **{p: BASS_FM for p in (32, 35)},                               # kontrabasso (jazz), nauhaton
+    35: BASS_FM,                                                    # nauhaton
     **{p: dict(BASS_FM, fm_ratio=3, fm_env=3, fm_decay=.03) for p in (36, 37)},   # slap
     **{p: BRASS_FM for p in (56, 57, 60)},                          # trumpetti, pasuuna, käyrätorvi
     84: _t(fm_vel=1.5, fm_feedback=.15, fm_env=1.5, fm_decay=.1),   # charang
@@ -714,6 +716,10 @@ def make_instrument(ch, program, sections, bank=None):
     """Kanavan ch (0–15) soitin soittimella program (0–127 tai None): GM-oletus, äänipankki
     (kanavan oma bank tai kappaleen) ja asetukset."""
     inst = default_instrument(program, ch)
+    plucked = inst["wave"] in ("string", "modal")
+    noise = inst["noise"]
+    if plucked:
+        inst["noise"] = None                                # näppäyksen kohina: vain kielelle ja kappaleelle
     p = (program or 0) + 1
     if ch != DRUM_CH:
         bank = sections.get((ch + 1, None), {}).get("bank") or sections.get("DEFAULT", {}).get("bank") or bank
@@ -726,6 +732,8 @@ def make_instrument(ch, program, sections, bank=None):
     for sec in order:
         inst.update(sections.get(sec, {}))
     inst.pop("bank", None)
+    if inst["noise"] is None:
+        inst["noise"] = noise if inst["wave"] in ("string", "modal") else 0
     return inst
 
 
@@ -794,7 +802,7 @@ def c_inst(i):
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
             "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff, "
             "%d, %d, %.3ff, %.3ff, %.3ff, %d, %.3ff, %d, %.3ff, %.3ff, %d, %.2ff, %.3ff, %.3ff, "
-            "%d, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.3ff, %.3ff, %.3ff}") % (
+            "%d, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],

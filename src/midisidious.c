@@ -453,7 +453,7 @@ static float osc_run(const MdsVoice *v, float *ph, float *pm, float dt, float pw
     return x;
 }
 
-/* ---- modaalisynteesi (KOKEILU): isku tai hankaus herättää kappaleen ominaisvärähtelyt -------------
+/* ---- modaalisynteesi: isku tai hankaus herättää kappaleen ominaisvärähtelyt -------------
  * Jokainen värähtely on yksi vaimeneva resonaattori: 2 kertolaskua ja 2 yhteenlaskua näytteeltä,
  * heräte lisäksi. Taajuudet ovat suhteita nuotin säveleen, kestot suhteita soittimen decayhin. */
 typedef struct { int n; float ratio[MDS_MODES], t60[MDS_MODES], amp[MDS_MODES]; } Material;
@@ -587,7 +587,7 @@ static float modal_sample(Mds *m, MdsVoice *v, float f)
     return y;
 }
 
-/* ---- kieli (KOKEILU): laajennettu Karplus–Strong -------------------------------------------------
+/* ---- kieli: laajennettu Karplus–Strong -------------------------------------------------
  * Näppäys kiertää jakson mittaista viivelinjaa. Joka kierroksella ylä-äänet vaimenevat vähän
  * (kahden näytteen painotettu keskiarvo), ja 1. asteen all-pass virittää jakson näytteiden väliin. */
 static float voice_level(const Mds *m, const MdsVoice *v)      /* kuinka paljon kielestä on jäljellä */
@@ -650,13 +650,14 @@ static void string_tune(const Mds *m, MdsVoice *v, float f)
     v->ks_c = sinf((1.0f - fr) * w * .5f) / sinf((1.0f + fr) * w * .5f);
 }
 
-static void string_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel)
+static void string_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel, float t60)
 {
     static const float BODY[4][3] = {                    /* koppa: taajuus (Hz), soinnin kesto (s), voimakkuus */
         { 104, .16f, 1.6f }, { 206, .13f, 1.8f }, { 392, .09f, 1.2f }, { 910, .05f, .9f } };
     v->line = string_line(m, v);
     float *b = m->line[v->line - 1];
-    v->md_t60 = in->decay > .02f ? in->decay : .02f;
+    memset(b, 0, MDS_STRING_LEN * sizeof *b);            /* syvä taivutus alas ei lue edellisen kielen jäämiä */
+    v->md_t60 = t60 > .02f ? t60 : .02f;
     v->ks_damp = in->damp;
     v->ks_body = in->body;
     v->ks_stiff = in->stiff;
@@ -664,7 +665,7 @@ static void string_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel)
     memset(v->ks_dy, 0, sizeof v->ks_dy);
     v->ks_len = 0;
     v->ks_x1 = v->ks_ax = v->ks_ay = 0.0f;
-    string_tune(m, v, v->f0);
+    string_tune(m, v, v->f0 * m->bend[v->ch]);
     int n = (int)v->ks_len;
     float pos = in->strike, h = in->hardness + .4f * (vel - .7f), nz = in->noise;
     if (in->scatter > 0.0f) pos += .2f * in->scatter * (rnd(m) - .5f);
@@ -1053,7 +1054,7 @@ static void unison(Mds *m, MdsVoice *v, const MusicInstrument *in, float pan, in
         float r = exp2f(.5f * in->unison_detune * x / 1200.0f);
         w->f0 *= r; w->fbase *= r;
         w->lfo_depth *= r;
-        if (w->wave == W_STRING) string_on(m, w, in, (float)velocity / 127.0f);   /* oma kieli */
+        if (w->wave == W_STRING) string_on(m, w, in, (float)velocity / 127.0f, in->decay);   /* oma kieli */
         w->ph = rnd(m);
         if (w->det > 1.0f) w->ph2 = rnd(m);
         if (w->dr_cents > 0.0f) {
@@ -1127,7 +1128,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->fbase = note_hz(note + in->transpose);
     v->f0 = v->fbase;
     if (v->wave == W_MODAL) modal_on(m, v, in, vel);
-    if (v->wave == W_STRING) string_on(m, v, in, vel);
+    if (v->wave == W_STRING) string_on(m, v, in, vel, in->decay);
     if (in->arp > 0.0f) { v->arp = 1; v->arp_note = (uint8_t)note; v->arp_rate = in->arp; }
     else if (in->glide > 0.0f && m->last_f[ch] > 0.0f) {   /* liuku edellisestä nuotista */
         v->glide = in->glide;
@@ -1211,7 +1212,17 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     float pan = in->pan + m->pan[ch];
     if (in->spread > 0.0f) pan += in->spread * (2.0f * rnd(m) - 1.0f);   /* ryhmä levittyy */
     set_pan(v, pan);
+    MdsVoice proto = *v;
     if (in->unison > 1 && !v->arp) unison(m, v, in, pan, velocity);
+    if (in->octave > 0.0f && proto.wave == W_STRING && !proto.arp) {   /* oktaavikieli: lyhyempi sointi */
+        MdsVoice *w = alloc_voice(m);
+        *w = proto;
+        w->line = 0;
+        w->f0 *= 2.0f; w->fbase *= 2.0f;
+        w->lfo_depth *= 2.0f;
+        w->vel *= in->octave;
+        string_on(m, w, in, vel, .7f * in->decay);
+    }
 }
 
 static void note_off(Mds *m, int ch, int note)

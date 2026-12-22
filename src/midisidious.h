@@ -8,6 +8,7 @@
  * saturaatio, 2-operaattorinen FM (myös SID-aaltoihin), wavetable (kuoron
  * vokaalit ja urkurekisterit, kaistarajatut oktaavitasot), SID-temput
  * (rengasmodulaatio, hard sync, arpeggio, glide),
+ * näpätyt kielet (Karplus–Strong), modaalisynteesi (kellot, puu, metalli, narina),
  * bassokorostus, soitinvaihdot kesken kappaleen, orkesterirumpusetti
  * (patarummut), master-kaiku, ruututila (SID-tyyliset porrastetut
  * modulaatiot), eksponentiaaliset ADSR-verhokäyrät, vibrato, panorointi,
@@ -48,7 +49,7 @@ enum { MUS_PULSE, MUS_TRIANGLE, MUS_SAW, MUS_SINE, MUS_NOISE, MUS_DRUMS, MUS_TAB
 enum { MUS_MAT_BELL, MUS_MAT_BAR, MUS_MAT_COIN, MUS_MAT_BLADE, MUS_MAT_WOOD, MUS_MAT_PLANK, MUS_MAT_GLASS,
        MUS_MAT_STONE, MUS_MATERIALS };                                      /* MUS_MODAL: värähtelevä kappale */
 #ifndef MDS_STRINGS
-#define MDS_STRINGS 16             /* samanaikaiset kielet (MUS_STRING), 8 kt kukin Mds-rakenteessa */
+#define MDS_STRINGS 32             /* samanaikaiset kielet (MUS_STRING), 8 kt kukin Mds-rakenteessa */
 #endif
 #define MDS_STRING_LEN 2048        /* viivelinja: matalin sävel on rate / 2040 (44,1 kHz:llä 21,6 Hz) */
 #define MDS_MODES 12               /* modaalisynteesin resonaattoreita ääntä kohti enintään */
@@ -113,18 +114,19 @@ typedef struct {
     uint8_t unison;            /* 1..7 ääntä nuottia kohden */
     float   unison_detune, unison_width;   /* senttejä reunimmaisten välillä ±, stereoleveys 0..1 */
     float   noise;             /* 0..1: kohinaa ennen suodatinta (tuuli, suhina); MUS_MODAL: iskun kohina */
-    /* MUS_MODAL (KOKEILU): isku tai hankaus soittaa kappaleen ominaisvärähtelyt. decay = pisimmän soinnin
+    /* MUS_MODAL: isku tai hankaus soittaa kappaleen ominaisvärähtelyt. decay = pisimmän soinnin
        kesto (s, -60 dB); sustain, detune, pulssi, FM ja sync eivät vaikuta */
     uint8_t material;          /* MUS_MAT_* */
     float   strike;            /* 0..0,5: iskukohta reunasta keskelle (mitkä värähtelyt heräävät) */
     float   hardness;          /* 0..1: pehmeä nuija .. kova metalli (kosketuksen kesto 8 .. 0,1 ms) */
     float   scatter;           /* 0..1: joka isku vähän eri paikkaan ja eri vireeseen */
-    /* MUS_STRING (KOKEILU, Karplus–Strong): decay = perussävelen kesto (s), strike = näppäilykohta,
+    /* MUS_STRING (Karplus–Strong): decay = perussävelen kesto (s), strike = näppäilykohta,
        hardness = kynnen tai plektran terävyys, noise = kohinan osuus näppäyksessä, scatter = kohdan vaihtelu */
     float   creak, creak_var;  /* Hz: hankaus, nykäyksiä sekunnissa nuotin ajan (0 = yksi isku); 0..1 epätasaisuus */
     float   damp;              /* MUS_STRING 0..1: ylä-äänet vaimenevat nopeammin (0 teräs .. 1 suoli) */
     float   body;              /* MUS_STRING 0..1: kaikukopan resonanssit */
     float   stiff;             /* MUS_STRING 0..1: jäykkyys, ylä-äänet hieman yläkanttiin (teräs, cembalo) */
+    float   octave;            /* MUS_STRING 0..1: toinen kieli oktaavia ylempänä (cembalon 4', luutun bassoparit) */
 } MusicInstrument;
 
 typedef struct {

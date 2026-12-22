@@ -1404,10 +1404,10 @@ static void test_string(void)
     CHECK(all_finite(abuf, 44100) && win_peak(abuf, 0, 44100) < .4);
     in.vib_cents = 0;
     MusicSong song = test_song();                            /* enemmän nuotteja kuin viivelinjoja */
-    static MusicEvent ev[31];
-    for (int i = 0; i < 30; i++) ev[i] = (MusicEvent){ (uint32_t)(i * 10), MEV_ON, 0, (uint8_t)(40 + i), 100 };
-    ev[30] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
-    song.ev = ev; song.count = 31; song.inst[0] = in;
+    static MusicEvent ev[39];
+    for (int i = 0; i < 38; i++) ev[i] = (MusicEvent){ (uint32_t)(i * 10), MEV_ON, 0, (uint8_t)(40 + i), 100 };
+    ev[38] = (MusicEvent){ 2000, MEV_CC, 0, 7, 127 };
+    song.ev = ev; song.count = 39; song.inst[0] = in;
     mds_init(&mds, 44100, 5);
     mds_play(&mds, &song);
     render(&mds, abuf, 44100);
@@ -1419,6 +1419,13 @@ static void test_string(void)
     mds_play(&mds, &song);
     render(&mds, abuf, 4410);
     CHECK_INT(mds_voices(&mds), 2);
+    in.octave = .5f;                                         /* oktaavikieli: toinen ääni, sama nuotti pois */
+    play_note(&in, 100, 500);
+    double o = goertzel(abuf, 0, 8820, 880);
+    CHECK(win_rms(abuf, 35280, 44100) < 1e-4);
+    in.octave = 0;
+    play_note(&in, 100, 500);
+    CHECK(o > 1.2 * goertzel(abuf, 0, 8820, 880));
 }
 
 static void test_stop_and_voices(void)

@@ -4,7 +4,7 @@
 #   make test            yksikkötestit (C ja Python)
 #   make kuuntele        kappale WAV-tiedostoksi ja soitto (KAPPALE=merimies)
 #   make renderoi MIDI=polku.mid [ULOS=ulos.mp3]   mikä tahansa MIDI WAV/MP3-tiedostoksi
-#   make modaali         modaalisynteesin ääninäytteet (kokeilu) WAV-tiedostoiksi
+#   make modaali         modaalisynteesin ääninäytteet WAV-tiedostoiksi
 #   make clean
 #
 # Kappaleet: songs/*.mid (+ KAPPALE.mid.himmeli.cfg) -> build/gen/music_data.c (tools/mid2c.py)
@@ -59,7 +59,7 @@ renderoi:
 	@test -n "$(MIDI)" || { echo "käyttö: make renderoi MIDI=polku.mid [ULOS=ulos.wav|ulos.mp3]"; exit 2; }
 	python3 tools/render.py "$(MIDI)" $(if $(ULOS),-o "$(ULOS)")
 
-# modaalisynteesin ja kielten (KOKEILU) ääninäytteet: build/modaali/*.wav
+# modaalisynteesin ja kielten ääninäytteet: build/modaali/*.wav
 modaali: tools/modaalidemo.c build/libmidisidious.a
 	@mkdir -p build/modaali
 	$(CC) $(CFLAGS) tools/modaalidemo.c build/libmidisidious.a -lm -o build/modaalidemo
