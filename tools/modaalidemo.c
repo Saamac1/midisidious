@@ -187,12 +187,11 @@ int main(int argc, char **argv)
     song.inst[0] = OLD_HARP;
     harp(0);
     err |= end(d, "9-harppu-vanha");
-    for (int k = 0; k < 2; k++) {                    /* harppu: pitkä sointi, heleä näppäily; b kirkkaampi */
-        begin(.25f);
-        a = pluck(4.5f, k ? .22f : .3f, k ? .85f : .7f, k ? .22f : .34f, .15f, .8f, 1);
-        harp(a);
-        err |= end(d, k ? "9-harppu-b" : "9-harppu-a");
-    }
+    /* harppu: pitkä sointi, heleä näppäily */
+    begin(.25f);
+    a = pluck(4.5f, .3f, .7f, .34f, .15f, .8f, 1);
+    harp(a);
+    err |= end(d, "9-harppu");
 
     begin(.15f);                                     /* luuttu: suolikielet, pari kieltä per sävel, koppa */
     a = pluck(1.8f, .16f, .55f, .75f, .6f, .12f, 1);
@@ -212,20 +211,19 @@ int main(int argc, char **argv)
     strum(2700, 180, a, EE, 6, 10, 90); strum(3000, 180, a, EE, 6, 10, 80); strum(3300, 2600, a, EE, 6, 45, 115);
     err |= end(d, "11-kitara");
 
-    for (int k = 0; k < 2; k++) {                    /* cembalo: 8' ja 4' (oktaavi), kynnen raapaisu; b jäykät kielet */
-        static const int CR[] = { 60, 64, 67, 72, 76, 67, 72, 76, 60, 62, 69, 74, 77, 69, 74, 77, 59, 62, 67, 74, 77, 67, 74, 77 };
-        static const int CR4[] = { 72, 76, 79, 84, 88, 79, 84, 88, 72, 74, 81, 86, 89, 81, 86, 89, 71, 74, 79, 86, 89, 79, 86, 89 };
-        begin(.2f);
-        a = pluck(2.2f, .13f, .95f, .5f, .45f, .06f, 1);
-        b = pluck(1.5f, .17f, 1, .45f, .3f, .05f, .45f);
-        song.inst[a].noise = .3f; song.inst[b].noise = .35f;
-        if (k) song.inst[a].stiff = .4f, song.inst[b].stiff = .3f;
-        run(0, 145, 330, a, CR, 24, 100);
-        run(3, 145, 330, b, CR4, 24, 100);
-        strum(3480, 2400, a, (const int[]){ 48, 60, 64, 67, 72 }, 5, 25, 100);
-        strum(3483, 2400, b, (const int[]){ 60, 72, 76, 79, 84 }, 5, 25, 100);
-        err |= end(d, k ? "12-cembalo-b" : "12-cembalo-a");
-    }
+    /* cembalo: 8' ja 4' (oktaavi), kynnen raapaisu, jäykät kielet */
+    static const int CR[] = { 60, 64, 67, 72, 76, 67, 72, 76, 60, 62, 69, 74, 77, 69, 74, 77, 59, 62, 67, 74, 77, 67, 74, 77 };
+    static const int CR4[] = { 72, 76, 79, 84, 88, 79, 84, 88, 72, 74, 81, 86, 89, 81, 86, 89, 71, 74, 79, 86, 89, 79, 86, 89 };
+    begin(.2f);
+    a = pluck(2.2f, .13f, .95f, .5f, .45f, .06f, 1);
+    b = pluck(1.5f, .17f, 1, .45f, .3f, .05f, .45f);
+    song.inst[a].noise = .3f; song.inst[b].noise = .35f;
+    song.inst[a].stiff = .4f; song.inst[b].stiff = .3f;
+    run(0, 145, 330, a, CR, 24, 100);
+    run(3, 145, 330, b, CR4, 24, 100);
+    strum(3480, 2400, a, (const int[]){ 48, 60, 64, 67, 72 }, 5, 25, 100);
+    strum(3483, 2400, b, (const int[]){ 60, 72, 76, 79, 84 }, 5, 25, 100);
+    err |= end(d, "12-cembalo");
 
     begin(.08f);                                     /* sähköbasso ja särökitara (drive ja suodatin kielen perään) */
     a = pluck(2.5f, .15f, .6f, .6f, 0, .06f, 1.2f);
