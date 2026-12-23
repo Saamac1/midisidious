@@ -1,7 +1,7 @@
 # midisidious (Rust)
 
 Saman repon C-version (`../src/midisidious.c`, `../tools/mid2c.py`) siirto Rustiin. Ääni lasketaan
-samoin kuin C:ssä, mutta kappaleet luetaan ajossa suoraan MIDI- ja `.himmeli.cfg`-tiedostoista
+samoin kuin C:ssä, mutta kappaleet luetaan ajossa suoraan MIDI- ja `.mid.cfg`-tiedostoista
 (C-versiossa `mid2c.py` muuntaa ne käännösvaiheessa C-dataksi). Ei riippuvuuksia, ei säikeitä eikä
 tiedostojärjestelmää kirjaston sisällä; soiton aikana ei varata muistia.
 
@@ -10,7 +10,7 @@ use midisidious::{Banks, Mds, SongOptions, load_song};
 use std::sync::Arc;
 
 let mid = std::fs::read("kappale.mid")?;
-let cfg = std::fs::read_to_string("kappale.mid.himmeli.cfg").ok();
+let cfg = std::fs::read_to_string("kappale.mid.cfg").ok();
 let song = load_song("kappale.mid", &mid, cfg.as_deref(), &Banks::builtin(), &SongOptions::default())?;
 let mut m = Mds::new(44100, 1);
 m.play(Some(Arc::new(song)));

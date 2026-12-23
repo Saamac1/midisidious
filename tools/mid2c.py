@@ -14,7 +14,7 @@ meta-tapahtumat ohitetaan. Kappaleen nimi on tiedostonimi ilman päätettä.
 
 Soittimet ovat kanavittain. Oletus tulee kanavan ensimmäisestä soitinvaihdosta
 (General MIDI -ryhmä), kanava 10 on rummut. Oletukset voi korvata tiedostossa
-KAPPALE.mid.himmeli.cfg (INI):
+KAPPALE.mid.cfg (INI):
 
     [song]
     volume = 0.8           # koko kappaleen voimakkuus
@@ -100,7 +100,8 @@ import sys
 
 import lz
 
-CFG_SUFFIX = ".himmeli.cfg"
+CFG_SUFFIX = ".cfg"
+OLD_CFG_SUFFIX = ".himmeli.cfg"      # nimi ennen 23.12.2026: luetaan yhä, jos uutta ei ole
 DRUM_CH = 9
 
 WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": (0, .125),
@@ -583,7 +584,12 @@ def ticks_to_ms(div, events):
 
 # ---- asetukset --------------------------------------------------------------
 def cfg_path(mid_path):
-    return mid_path + CFG_SUFFIX
+    """Kappaleen asetustiedosto: KAPPALE.mid.cfg, tai vanhalla nimellä jos vain se on."""
+    path, old = mid_path + CFG_SUFFIX, mid_path + OLD_CFG_SUFFIX
+    if os.path.isfile(path) or not os.path.isfile(old):
+        return path
+    print("mid2c: varoitus: %s on vanha nimi, uusi on %s" % (old, os.path.basename(path)), file=sys.stderr)
+    return old
 
 
 def parse_value(path, sec, key, raw):

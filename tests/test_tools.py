@@ -652,7 +652,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("oma kappale, op. 1:", p.stdout)
 
     def test_cfg_beside_and_explicit(self):
-        with open(self.mid + ".himmeli.cfg", "w") as f:
+        with open(self.mid + ".cfg", "w") as f:
             f.write("[song]\nvolume = 0\n")
         out = os.path.join(self.dir, "hiljaa.wav")
         p = self.render("-o", out)
@@ -665,6 +665,20 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertGreater(self.wav_peak(out)[1], .01)               # --cfg ohittaa
 
+    def test_old_cfg_name(self):
+        out = os.path.join(self.dir, "vanha.wav")
+        with open(self.mid + ".himmeli.cfg", "w") as f:
+            f.write("[song]\nvolume = 0\n")
+        p = self.render("-o", out)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.wav_peak(out)[1], 0)                    # vanha nimi luetaan yhä
+        self.assertIn("vanha nimi", p.stdout)
+        with open(self.mid + ".cfg", "w") as f:
+            f.write("[song]\nvolume = 1\n")
+        p = self.render("-o", out)
+        self.assertGreater(self.wav_peak(out)[1], .01)               # uusi nimi voittaa
+        self.assertNotIn("vanha nimi", p.stdout)
+
     def test_errors(self):
         for args, msg in [(("-o", "x.ogg"), "pääte on .wav tai .mp3"),
                           (("--cfg", "/ei/ole.cfg"), "asetustiedostoa")]:
@@ -672,7 +686,7 @@ class RenderTest(unittest.TestCase):
                 p = self.render(*args)
                 self.assertNotEqual(p.returncode, 0)
                 self.assertIn(msg, p.stdout)
-        with open(self.mid + ".himmeli.cfg", "w") as f:
+        with open(self.mid + ".cfg", "w") as f:
             f.write("[1]\nwave = kazoo\n")
         p = self.render()
         self.assertNotEqual(p.returncode, 0)
@@ -687,7 +701,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("[song] reverb = 0.4, room = 0.8, damping = 0.3", p.stdout)
         self.assertGreater(self.wav_peak(wet)[0], self.wav_peak(dry)[0] + .2)   # kaikuhäntä
         # vieressä olevan cfg:n muut asetukset säilyvät, [song] yhdistyy ([DEFAULT] ja kommentit käyvät)
-        with open(self.mid + ".himmeli.cfg", "w") as f:
+        with open(self.mid + ".cfg", "w") as f:
             f.write("# hiljaa\n[DEFAULT]\nrelease = 0.1\n[song]\nvolume = 0  ; ei ääntä\nreverb = 0.9\n")
         p = self.render("-o", wet, "--reverb", "0.2")
         self.assertEqual(p.returncode, 0, p.stdout)
@@ -712,7 +726,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("tuntematon bank = ei-ole", p.stdout)
 
     def test_frame_options(self):
-        with open(self.mid + ".himmeli.cfg", "w") as f:
+        with open(self.mid + ".cfg", "w") as f:
             f.write("[1]\ntremolo = 0.8\ntremolo_rate = 7\n")
         smooth = os.path.join(self.dir, "tasainen.wav")
         framed = os.path.join(self.dir, "ruudut.wav")

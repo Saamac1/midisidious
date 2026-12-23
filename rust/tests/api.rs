@@ -182,12 +182,12 @@ fn settings_errors_tell_the_line() {
     let e = load("[1]\nwave = saw\ncutoff = 5\n").unwrap_err();
     assert_eq!(
         e,
-        "a.mid.himmeli.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0"
+        "a.mid.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0"
     );
     let e = load("[song]\nbank = ei\n").unwrap_err();
     assert!(
         e.starts_with(
-            "a.mid.himmeli.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, scifi)"
+            "a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, scifi)"
         ),
         "{e}"
     );

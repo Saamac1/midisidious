@@ -57,7 +57,7 @@ musiikkimoottoriksi.
     make kuuntele KAPPALE=nimi
 
 Mikä tahansa MIDI suoraan WAV- tai MP3-tiedostoksi (asetukset luetaan
-MIDIn vierestä, `KAPPALE.mid.himmeli.cfg`):
+MIDIn vierestä, `KAPPALE.mid.cfg`):
 
     tools/render.py kappale.mid                  # -> kappale.wav
     tools/render.py kappale.mid --mp3            # -> kappale.mp3 (lame tai ffmpeg)
@@ -115,7 +115,10 @@ mds_stop(&mds, 2.0f);              /* hiljennys kahdessa sekunnissa */
 
 Soitin ei ole säieturvallinen: lukitse kutsut, jos soitat äänisäikeessä.
 
-## Soittimet: KAPPALE.mid.himmeli.cfg
+## Soittimet: KAPPALE.mid.cfg
+
+Tiedosto on kappaleen vieressä. Sen aiempi nimi `KAPPALE.mid.himmeli.cfg` luetaan vielä, jos
+uutta ei ole, ja työkalu varoittaa siitä.
 
 Jokaisella kanavan ja soittimen yhdistelmällä on oma soitin, joten
 soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI

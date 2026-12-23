@@ -4,7 +4,7 @@
 //!         [--level 0.1] [--bank scifi] [--reverb R] [--room R] [--damping D]
 //!         [--frame-rate HZ] [--frame-events]
 //!
-//! Asetukset luetaan MIDIn vierestä (KAPPALE.mid.himmeli.cfg), ellei --cfg anna muuta.
+//! Asetukset luetaan MIDIn vierestä (KAPPALE.mid.cfg), ellei --cfg anna muuta.
 
 use midisidious::{Banks, Mds, SongOptions, load_song};
 use std::io::Write;
@@ -73,7 +73,14 @@ fn main() {
         fail("käyttö: mdsrender KAPPALE.mid [-o ulos.wav] [--cfg oma.cfg] [--level 0.1] …")
     };
     let data = std::fs::read(&midi).unwrap_or_else(|e| fail(&format!("{midi}: {e}")));
-    let cfg_path = cfg.clone().unwrap_or_else(|| format!("{midi}.himmeli.cfg"));
+    let cfg_path = cfg.clone().unwrap_or_else(|| {
+        let (new, old) = (format!("{midi}.cfg"), format!("{midi}.himmeli.cfg"));
+        if !std::path::Path::new(&new).is_file() && std::path::Path::new(&old).is_file() {
+            eprintln!("mdsrender: varoitus: {old} on vanha nimi, uusi on {new}");
+            return old;
+        }
+        new
+    });
     let cfg_text = match std::fs::read_to_string(&cfg_path) {
         Ok(t) => Some(t),
         Err(_) if cfg.is_none() => None,

@@ -1,7 +1,7 @@
 //! Asetukset ja kappaleen muunnos (tools/mid2c.py: read_settings, make_instrument, convert, c_inst).
 //! Siirretty C-version työkaluista e30f60a.
 //!
-//! `KAPPALE.mid.himmeli.cfg` on INI-tiedosto (osiot `[song]`, `[DEFAULT]`, `[program P]`, `[N]`,
+//! `KAPPALE.mid.cfg` on INI-tiedosto (osiot `[song]`, `[DEFAULT]`, `[program P]`, `[N]`,
 //! `[N program P]`); äänipankeissa vain `[DEFAULT]` ja `[program P]`. Soittimen arvot
 //! pyöristetään kuten mid2c.py:n C-data (`%.3f` …), jotta sointi on sama kuin C-versiossa.
 
@@ -704,7 +704,7 @@ fn make_instrument(
 
 /// Yksi soitin ilman kappaletta (tehosteisiin): GM-soitin `program` (0–127; `None` on 0) tai
 /// rumpusetti (`drums`), sen päälle äänipankki `bank` ja asetukset `keys` samoilla avaimilla ja
-/// rajoilla kuin `.himmeli.cfg`:n kanavaosiossa. `path` ja `line` ovat virheisiin.
+/// rajoilla kuin `.mid.cfg`:n kanavaosiossa. `path` ja `line` ovat virheisiin.
 pub fn instrument(
     program: Option<u8>,
     drums: bool,
@@ -933,7 +933,7 @@ fn round_ms(x: f64) -> i64 {
 }
 
 /// Muuntaa MIDI-tiedoston kappaleeksi (mid2c.py: convert). `name` on tiedoston nimi virheisiin
-/// ja kappaleen nimeen (pääte `.mid` pois), `cfg` sen `.himmeli.cfg`-tiedoston sisältö.
+/// ja kappaleen nimeen (pääte `.mid` pois), `cfg` sen `.mid.cfg`-tiedoston sisältö.
 pub fn load_song(
     name: &str,
     mid: &[u8],
@@ -949,7 +949,7 @@ pub fn load_song(
             programs.entry(*ch).or_insert(*a);
         }
     }
-    let cfg_name = format!("{name}.himmeli.cfg");
+    let cfg_name = format!("{name}.cfg");
     let (mut settings, mut sections) = read_settings(&cfg_name, cfg, false, banks)?;
     options.apply(&cfg_name, &mut settings, &mut sections, banks)?;
     let bank = settings.bank.clone();

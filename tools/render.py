@@ -10,7 +10,7 @@ render – MIDI-tiedosto suoraan WAV- tai MP3-tiedostoksi midisidious-soittimell
     tools/render.py KAPPALE.mid --bank scifi    # äänipankki (tools/banks/scifi.cfg)
     tools/render.py KAPPALE.mid --frame-rate 50 --frame-events   # C64-tyylinen ruututila
 
-Asetukset luetaan MIDIn vierestä (KAPPALE.mid.himmeli.cfg), ellei --cfg anna muuta.
+Asetukset luetaan MIDIn vierestä (KAPPALE.mid.cfg), ellei --cfg anna muuta.
 --reverb, --room, --damping, --bank, --frame-rate ja --frame-events korvaavat asetusten
 [song]-arvot; muut asetukset säilyvät.
 Tekee väliaikaiskansiossa saman kuin käsin: mid2c.py -> C-data, käännös
@@ -26,7 +26,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SONG = "kappale"                     # kappaleen nimi väliaikaiskansiossa: tiedostonimi voi olla mitä vain
-CFG_SUFFIX = ".himmeli.cfg"
+CFG_SUFFIX = ".cfg"
+OLD_CFG_SUFFIX = ".himmeli.cfg"      # nimi ennen 23.12.2026: luetaan yhä, jos uutta ei ole
 
 
 def fail(msg):
@@ -96,7 +97,7 @@ def main():
     ap.add_argument("midi")
     ap.add_argument("-o", "--out", help="ulostulo (.wav tai .mp3); oletus MIDIn nimi")
     ap.add_argument("--mp3", action="store_true", help="oletusulostulo MP3:na")
-    ap.add_argument("--cfg", help="asetustiedosto (oletus MIDI.himmeli.cfg, jos on)")
+    ap.add_argument("--cfg", help="asetustiedosto (oletus MIDI.cfg, jos on)")
     ap.add_argument("--level", type=float, default=.1, help="taso (oletus 0.1, kuten mdswav)")
     ap.add_argument("--reverb", type=unit, help="master-kaiun määrä 0–1 (0.3 ≈ sali, 0 = pois)")
     ap.add_argument("--room", type=unit, help="kaiun tilan koko 0–1 (oletus 0.7)")
@@ -111,6 +112,10 @@ def main():
     if not os.path.isfile(args.midi):
         fail("tiedostoa %s ei ole" % args.midi)
     cfg = args.cfg if args.cfg else args.midi + CFG_SUFFIX
+    old = args.midi + OLD_CFG_SUFFIX
+    if not args.cfg and not os.path.isfile(cfg) and os.path.isfile(old):
+        print("render: varoitus: %s on vanha nimi, uusi on %s" % (old, os.path.basename(cfg)), file=sys.stderr)
+        cfg = old
     if args.cfg and not os.path.isfile(cfg):
         fail("asetustiedostoa %s ei ole" % cfg)
     base = args.midi[:-4] if args.midi.lower().endswith(".mid") else os.path.splitext(args.midi)[0]
