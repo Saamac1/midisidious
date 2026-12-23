@@ -31,7 +31,7 @@ fn render_rust(mid: &Path, cfg: Option<&Path>, opt: &SongOptions) -> Vec<i16> {
     let data = std::fs::read(mid).unwrap();
     let cfg_path = cfg
         .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from(format!("{}.himmeli.cfg", mid.display())));
+        .unwrap_or_else(|| PathBuf::from(format!("{}.cfg", mid.display())));
     let text = std::fs::read_to_string(cfg_path).ok();
     let name = mid.to_string_lossy();
     let song = load_song(&name, &data, text.as_deref(), &Banks::builtin(), opt).unwrap();

@@ -7,14 +7,14 @@
 #   make modaali         modaalisynteesin ääninäytteet WAV-tiedostoiksi
 #   make clean
 #
-# Kappaleet: songs/*.mid (+ KAPPALE.mid.himmeli.cfg) -> build/gen/music_data.c (tools/mid2c.py)
+# Kappaleet: songs/*.mid (+ KAPPALE.mid.cfg) -> build/gen/music_data.c (tools/mid2c.py)
 
 CC      ?= cc
 CFLAGS  ?= -std=c99 -O2 -Wall -Wextra -Wpedantic
 CFLAGS  += -Isrc
 GEN     := build/gen
 SONGS   := $(wildcard songs/*.mid)
-SONGCFG := $(wildcard songs/*.mid.himmeli.cfg)
+SONGCFG := $(wildcard songs/*.mid.cfg songs/*.mid.himmeli.cfg)
 LIBSRC  := src/midisidious.c src/music.c
 HDRS    := src/midisidious.h src/music.h
 
