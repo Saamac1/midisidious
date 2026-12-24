@@ -168,9 +168,10 @@ lyömäsoittimet (tamburiini, lehmänkello, bongot, congat, timbalet, agogo, sha
 
 GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` (tai `fantasy`, `chiptune`, `popjazz`) koko kappaleelle,
 `[N] bank = scifi` yhdelle kanavalle tai `render.py --bank scifi`. Pankki on samaa
-INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFAULT]` ja
-`[program P]`. Pankin `[DEFAULT]` on sen soittimien yhteinen pohja: soitin, jota pankissa ei
-ole, soi GM-soittimena. Kappaleen omat asetukset voittavat pankin. Rumpukanavalla ei ole pankkia.
+INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFAULT]`,
+`[program P]` ja `[10]`. Pankin `[DEFAULT]` on sen soittimien yhteinen pohja: soitin, jota pankissa ei
+ole, soi GM-soittimena. Kappaleen omat asetukset voittavat pankin. `[10]`-osiossa on vain `kit`: rumpusetti,
+jota käytetään, kun kappale ei valitse omaansa (soittimella 33, 41 tai 49 tai asetuksella `[10] kit`).
 
 Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen osiot (alla).
 
@@ -216,6 +217,7 @@ täsmälleen ne, jotka olivat GM-oletuksina ennen kieli- ja modaalisynteesiä.
 - jouset ja laulu: viulu, sello, pizzicato (41, 43, 46), studiojouset (49–50), string machine (51–52), taustalaulu (53–54),
   jazzviulu (111)
 - leadit ja padit: 81, 82, 88–92, 96
+- rummut: popsetti, ellei kappale valitse omaansa; `[10] kit = standard` palauttaa vakiosetin
 
 Pankki käyttää paljon unisonoa: jos tiheässä popsovituksessa äänet loppuvat, käännä `-DMDS_VOICES=64`:llä.
 

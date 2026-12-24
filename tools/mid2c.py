@@ -668,7 +668,8 @@ _BANKS = {}
 
 
 def read_bank(name):
-    """Äänipankin osiot {"DEFAULT" | (None, program): {avain: arvo}}: vain [DEFAULT] ja [program P]."""
+    """Äänipankin osiot {"DEFAULT" | (None, program) | (10, None): {avain: arvo}}: [DEFAULT], [program P] ja
+    [10] (vain kit: rumpusetti, jos kappale ei valitse omaansa)."""
     if name not in _BANKS:
         path = os.path.join(BANK_DIR, name + ".cfg")
         _, sections = read_settings(path, bank=True)
@@ -691,8 +692,11 @@ def read_settings(path, bank=False):
     except configparser.Error as e:
         raise MidiError("%s: %s" % (path, str(e).splitlines()[0]))
     for sec in cp.sections():
-        if bank and not (sec == "DEFAULT" or (section_key(sec) and section_key(sec)[0] is None)):
-            raise MidiError("%s: pankissa vain [DEFAULT] ja [program P], ei [%s]" % (path, sec))
+        if bank and not (sec == "DEFAULT" or (section_key(sec) and section_key(sec)[0] is None)
+                         or section_key(sec) == (DRUM_CH + 1, None)):
+            raise MidiError("%s: pankissa vain [DEFAULT], [program P] ja [10], ei [%s]" % (path, sec))
+        if bank and section_key(sec) == (DRUM_CH + 1, None) and set(cp[sec]) - {"kit"}:
+            raise MidiError("%s: pankin [10]-osiossa vain kit" % path)
         if sec == "song":
             allowed = SONG_KEYS
         elif sec == "DEFAULT":
@@ -735,6 +739,10 @@ def make_instrument(ch, program, sections, bank=None):
             if (None, p) in b:
                 inst.update(b.get("DEFAULT", {}))
                 inst.update(b[(None, p)])
+    elif inst["kit"] == "standard":                         # kappale ei valitse settiä soittimella: pankin setti
+        bank = sections.get((ch + 1, None), {}).get("bank") or bank
+        if bank:
+            inst.update(read_bank(bank).get((DRUM_CH + 1, None), {}))
     order = ([] if ch == DRUM_CH else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
     for sec in order:
         inst.update(sections.get(sec, {}))
