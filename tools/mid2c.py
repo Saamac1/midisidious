@@ -84,7 +84,8 @@ yhdistelmällä on oma soitin. Osiot pienimmästä tärkeimpään:
     [3 program 49]         # kanava 3 soittimella 49
 
 Rumpukanavalla 10 soitin valitsee setin: 49 (GS Orchestra) = orkesterisetti
-(patarummut 41–53), muut = vakiosetti; kit = standard / orchestra vaihtaa.
+(patarummut 41–53), 33 = jazz, 41 = brush (vispilät), muut = vakiosetti;
+kit = standard / orchestra / jazz / brush / pop vaihtaa.
 [DEFAULT] ja [program P] eivät koske rumpukanavaa.
 
 [DEFAULT] koskee kaikkia kanavia paitsi rumpukanavaa 10. Tuntematon osio tai avain on virhe.
@@ -164,9 +165,9 @@ MODAL_DEFAULT = {"material": "bell", **dict(zip(MODAL_KEYS, (.3, .6, 0, 0, .5, .
 FILTERS = ["none", "low", "high", "band"]                 # MUS_FILTER_* järjestyksessä
 INT_KEYS = {"transpose": (-48, 48), "unison": (1, 7)}
 CHANNEL_KEYS = set(FLOAT_KEYS) | set(INT_KEYS) | {"wave", "filter", "kit", "table", "table2", "mod_shape", "bank", "material"}
-KITS = ["standard", "orchestra"]                           # MUS_KIT_* järjestyksessä
-KIT_C = ["MUS_KIT_STANDARD", "MUS_KIT_ORCHESTRA"]
-ORCHESTRA_KIT = 48                                         # GS: rumpukanavan soitin 48 (1-pohjaisesti 49)
+KITS = ["standard", "orchestra", "jazz", "brush", "pop"]   # MUS_KIT_* järjestyksessä
+KIT_C = ["MUS_KIT_STANDARD", "MUS_KIT_ORCHESTRA", "MUS_KIT_JAZZ", "MUS_KIT_BRUSH", "MUS_KIT_POP"]
+PROGRAM_KIT = {32: "jazz", 40: "brush", 48: "orchestra"}   # GS: rumpukanavan soitin (1-pohjaisesti 33, 41, 49)
 MAX_PROG = 256
 SONG_KEYS = set(SONG_FLOAT_KEYS) | {"bank"}
 KEEP_CC = {7, 10, 11, 64, 91, 120, 121, 123}
@@ -465,7 +466,7 @@ def default_instrument(program, ch):
         return {"wave": "drums", "attack": 0, "decay": 0, "sustain": 0, "release": 0,
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
-                "kit": "orchestra" if program == ORCHESTRA_KIT else "standard", **EXTRA_DEFAULT,
+                "kit": PROGRAM_KIT.get(program, "standard"), **EXTRA_DEFAULT,
                 "reverb": .25, **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT, **MODAL_DEFAULT}
     w, a, d, s, r, vol, vib = GM_FAMILY[(program or 0) // 8]
     lead = (program or 0) // 8 == 10
@@ -667,7 +668,8 @@ _BANKS = {}
 
 
 def read_bank(name):
-    """Äänipankin osiot {"DEFAULT" | (None, program): {avain: arvo}}: vain [DEFAULT] ja [program P]."""
+    """Äänipankin osiot {"DEFAULT" | (None, program) | (10, None): {avain: arvo}}: [DEFAULT], [program P] ja
+    [10] (vain kit: rumpusetti, jos kappale ei valitse omaansa)."""
     if name not in _BANKS:
         path = os.path.join(BANK_DIR, name + ".cfg")
         _, sections = read_settings(path, bank=True)
@@ -690,8 +692,11 @@ def read_settings(path, bank=False):
     except configparser.Error as e:
         raise MidiError("%s: %s" % (path, str(e).splitlines()[0]))
     for sec in cp.sections():
-        if bank and not (sec == "DEFAULT" or (section_key(sec) and section_key(sec)[0] is None)):
-            raise MidiError("%s: pankissa vain [DEFAULT] ja [program P], ei [%s]" % (path, sec))
+        if bank and not (sec == "DEFAULT" or (section_key(sec) and section_key(sec)[0] is None)
+                         or section_key(sec) == (DRUM_CH + 1, None)):
+            raise MidiError("%s: pankissa vain [DEFAULT], [program P] ja [10], ei [%s]" % (path, sec))
+        if bank and section_key(sec) == (DRUM_CH + 1, None) and set(cp[sec]) - {"kit"}:
+            raise MidiError("%s: pankin [10]-osiossa vain kit" % path)
         if sec == "song":
             allowed = SONG_KEYS
         elif sec == "DEFAULT":
@@ -734,6 +739,10 @@ def make_instrument(ch, program, sections, bank=None):
             if (None, p) in b:
                 inst.update(b.get("DEFAULT", {}))
                 inst.update(b[(None, p)])
+    elif inst["kit"] == "standard":                         # kappale ei valitse settiä soittimella: pankin setti
+        bank = sections.get((ch + 1, None), {}).get("bank") or bank
+        if bank:
+            inst.update(read_bank(bank).get((DRUM_CH + 1, None), {}))
     order = ([] if ch == DRUM_CH else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
     for sec in order:
         inst.update(sections.get(sec, {}))

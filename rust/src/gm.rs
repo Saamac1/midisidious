@@ -7,6 +7,8 @@ use std::sync::OnceLock;
 
 pub(crate) const DRUM_CH: usize = 9;
 const ORCHESTRA_KIT: i32 = 48;
+const JAZZ_KIT: i32 = 32;
+const BRUSH_KIT: i32 = 40;
 
 /// Rakentaa asetuskartan: ensin pohjat järjestyksessä, sitten avaimet.
 macro_rules! t {
@@ -697,10 +699,11 @@ pub(crate) fn default_instrument(program: Option<i32>, ch: usize) -> Map {
         sid_default(&mut m);
         m.insert(
             "kit",
-            V::from(if program == Some(ORCHESTRA_KIT) {
-                "orchestra"
-            } else {
-                "standard"
+            V::from(match program {
+                Some(ORCHESTRA_KIT) => "orchestra",
+                Some(JAZZ_KIT) => "jazz",
+                Some(BRUSH_KIT) => "brush",
+                _ => "standard",
             }),
         );
         extra_default(&mut m);

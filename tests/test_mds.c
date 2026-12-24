@@ -666,6 +666,30 @@ static void test_programs_and_kits(void)
         cy[k] = win_rms(abuf, 0, 22050);
     }
     CHECK(cy[0] < 1e-5 && cy[1] > 1e-4);
+
+    /* jazz, brush, pop: jokainen nuotti soi, ja suljettu hi-hat katkaisee avoimen */
+    static MusicEvent ONE[1];
+    static const MusicEvent HH[] = { { 0, MEV_ON, 9, 46, 100 }, { 100, MEV_ON, 9, 44, 100 } };
+    for (int kit = MUS_KIT_JAZZ; kit <= MUS_KIT_POP; kit++) {
+        song.inst[9].kit = (uint8_t)kit;
+        for (int n = 25; n <= 87; n++) {
+            ONE[0] = (MusicEvent){ 0, MEV_ON, 9, (uint8_t)n, 100 };
+            song.ev = ONE; song.count = 1;
+            mds_init(&mds, 44100, 1);
+            mds_play(&mds, &song);
+            Stats st = render_stats(&mds, .1f);
+            CHECK(st.finite && st.rms > 1e-5 && st.peak < 1.0f);
+        }
+        song.ev = HH;
+        for (int k = 1; k <= 2; k++) {
+            song.count = k;
+            mds_init(&mds, 44100, 1);
+            mds_play(&mds, &song);
+            render(&mds, abuf, 441 * 25);
+            cy[k - 1] = win_rms(abuf, 441 * 22, 441 * 25);   /* 220–250 ms */
+        }
+        CHECK(cy[1] < .05 * cy[0]);
+    }
 }
 
 /* ---- master-kaiku ------------------------------------------------------------------ */
@@ -1481,12 +1505,12 @@ static void test_stop_and_voices(void)
     static const MusicEvent MUTE[] = { { 0, MEV_ON, 9, 36, 100 }, { 0, MEV_ON, 9, 38, 100 }, { 0, MEV_ON, 9, 49, 100 },
                                        { 0, MEV_ON, 0, 60, 100 }, { 0, MEV_ON, 9, 47, 100 },
                                        { 300, MEV_OFF, 0, 60, 0 } };
-    for (int kit = 0; kit < 2; kit++) {
+    for (int kit = MUS_KIT_STANDARD; kit <= MUS_KIT_POP; kit++) {
         song = test_song();
         song.ev = MUTE; song.count = 6;
         song.inst[0].volume = 0;
         song.inst[9].volume = 0;
-        song.inst[9].kit = kit ? MUS_KIT_ORCHESTRA : MUS_KIT_STANDARD;
+        song.inst[9].kit = (uint8_t)kit;
         mds_init(&mds, 44100, 1);
         mds_play(&mds, &song);
         st = render_stats(&mds, .5f);

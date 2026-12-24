@@ -157,15 +157,21 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
 
 MIDIn pankinvalintaa (CC 0/32) ei käytetä (äänipankki valitaan asetuksissa, ks. alla): GM-numeron variaatio soi GM-soittimena,
 ja sen voi korjata osiolla `[program P]`. Kanava 10 on rummut; sen soitin valitsee
-setin (49 = orkesterisetti, muut = vakiosetti).
+setin GS:n numeroin (33 = jazz, 41 = brush, 49 = orkesterisetti, muut = vakiosetti); `[10] kit = pop` valitsee popsetin.
+
+Setit **jazz**, **brush** ja **pop** (taulukko `KIT_PART`): jazzissa pieni viritetty bassorumpu, korkea virveli ja ride,
+jossa kuuluu kapulan piste ja soiva metalli. Brush on sama setti vispilöillä: 38 napautus, 39 läimäys, 40 pyöräytys.
+Popissa bassorumpu on tiukka ja virveli syvä. Suljettu tai jalalla lyöty hi-hat (42, 44) katkaisee avoimen (46), ja mukana ovat
+lyömäsoittimet (tamburiini, lehmänkello, bongot, congat, timbalet, agogo, shakerit, klaavit, puupalikat, triangeli).
 
 ### Äänipankit
 
-GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` (tai `fantasy`, `chiptune`) koko kappaleelle,
+GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` (tai `fantasy`, `chiptune`, `popjazz`) koko kappaleelle,
 `[N] bank = scifi` yhdelle kanavalle tai `render.py --bank scifi`. Pankki on samaa
-INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFAULT]` ja
-`[program P]`. Pankin `[DEFAULT]` on sen soittimien yhteinen pohja: soitin, jota pankissa ei
-ole, soi GM-soittimena. Kappaleen omat asetukset voittavat pankin. Rumpukanavalla ei ole pankkia.
+INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFAULT]`,
+`[program P]` ja `[10]`. Pankin `[DEFAULT]` on sen soittimien yhteinen pohja: soitin, jota pankissa ei
+ole, soi GM-soittimena. Kappaleen omat asetukset voittavat pankin. `[10]`-osiossa on vain `kit`: rumpusetti,
+jota käytetään, kun kappale ei valitse omaansa (soittimella 33, 41 tai 49 tai asetuksella `[10] kit`).
 
 Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen osiot (alla).
 
@@ -197,6 +203,23 @@ nykysoitin, joten tavallinen kappale vaihtuu suoraan vanhoille soittimille:
 kolmio, saha, kohina, SID-suodatin, rengasmodulaatio ja sync. Osa padeista ja jousista soittaa soinnun
 arpeggiona. `frame_rate = 50` lisää soittorutiinin porrastuksen. Soittimet 7, 10, 13, 25, 31, 33–35 ja 47 ovat
 täsmälleen ne, jotka olivat GM-oletuksina ennen kieli- ja modaalisynteesiä.
+
+**popjazz** (`tools/banks/popjazz.cfg`): jazzklubin ja popstudion soittimia, 67 kpl:
+
+- koskettimet: flyygeli ja poppiano kielisynteesillä (1–2), sähköflyygeli (3), honky-tonk (4), Rhodes-tyylinen (5) ja
+  digitaalinen sähköpiano (6), clavinet (8), jazz- ja rock-urut leslie-huojunnalla (17–19), harmonikka, blueshuuliharppu
+  ja bandoneon (22–24)
+- kitarat ja bassot: nailon, teräs, orkesterikitara, chorus, funk, blues, särö (25–31); pystybasso (33), sormi ja plektra
+  (34–35), nauhaton (36), slap (37–38), syntikkabassot (39–40), banjo (106)
+- puhaltimet: trumpetti, pasuuna, tuuba (57–59), harmon-trumpetti (60), flyygelitorvi (61), big band -sektio (62),
+  syntikkavasket (63–64), saksofonit (65–68), klarinetti (72), jazzhuilu, panhuilu, vihellys (74, 76, 79)
+- mallet: vibrafoni, marimba, ksylofoni (12–14), kalimba (109)
+- jouset ja laulu: viulu, sello, pizzicato (41, 43, 46), studiojouset (49–50), string machine (51–52), taustalaulu (53–54),
+  jazzviulu (111)
+- leadit ja padit: 81, 82, 88–92, 96
+- rummut: popsetti, ellei kappale valitse omaansa; `[10] kit = standard` palauttaa vakiosetin
+
+Pankki käyttää paljon unisonoa: jos tiheässä popsovituksessa äänet loppuvat, käännä `-DMDS_VOICES=64`:llä.
 
 GM-oletuksista cembalo (7), nailonkitara (25), distortion (31), bassot 33–35 ja harppu (47) ovat näpättyjä
 kieliä, ja kellopeli (10) ja marimba (13) modaalisynteesiä. Jos asetus vaihtaa niiden `wave`-aallon, näppäyksen
@@ -302,7 +325,7 @@ kit = orchestra
 | `glide` | s (0–5): uusi nuotti liukuu kanavan edellisestä nuotista |
 | `ring_mix` | 0–1: rengasmodulaation osuus; 1 = SID (perussävel katoaa), pienempi säilyttää perussävelen (kellot) |
 | `tremolo`, `tremolo_rate` | voimakkuuden vaihtelu 0–1 ja nopeus (Hz) |
-| `kit` | rumpukanavalla `standard` tai `orchestra` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
+| `kit` | rumpukanavalla `standard`, `orchestra`, `jazz`, `brush` tai `pop` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
 | `reverb` | 0–1: kanavan lähetys master-kaikuun; kerrotaan CC 91 / 127:llä (oletus 127). Oletus 0,5, bassot 0,2, yhtyeet 0,65, padit 0,75, rummut 0,25 |
 | `reverb` (`[song]`) | 0–1: master-kaiun määrä (0 = pois). 0,3 ≈ -11 dB kuivan alapuolella: luonnollinen sali |
 | `room`, `damping` (`[song]`) | 0–1: tilan koko (oletus 0,7) ja diskantin vaimeneminen hännässä (oletus 0,5) |

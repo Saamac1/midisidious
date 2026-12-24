@@ -113,7 +113,7 @@ const MATERIALS: [&str; 8] = [
 ];
 const MOD_SHAPES: [&str; 2] = ["sine", "random"];
 const FILTERS: [&str; 4] = ["none", "low", "high", "band"];
-const KITS: [&str; 2] = ["standard", "orchestra"];
+const KITS: [&str; 5] = ["standard", "orchestra", "jazz", "brush", "pop"];
 
 const FLOAT_KEYS: &[(&str, f64, f64)] = &[
     ("attack", 0.0, 10.0),
@@ -390,6 +390,7 @@ impl Banks {
         b.add("scifi", include_str!("../../tools/banks/scifi.cfg"));
         b.add("fantasy", include_str!("../../tools/banks/fantasy.cfg"));
         b.add("chiptune", include_str!("../../tools/banks/chiptune.cfg"));
+        b.add("popjazz", include_str!("../../tools/banks/popjazz.cfg"));
         b
     }
 
@@ -569,10 +570,14 @@ fn apply(
 ) -> Result<(), String> {
     for (sec, line, items) in list {
         let key = section_key(&sec);
-        if bank && !(sec == "DEFAULT" || key.is_some_and(|k| k.0.is_none())) {
+        let drum_sec = key == Some((Some(DRUM_CH as i32 + 1), None));
+        if bank && !(sec == "DEFAULT" || drum_sec || key.is_some_and(|k| k.0.is_none())) {
             return Err(format!(
-                "{path}:{line}: pankissa vain [DEFAULT] ja [program P], ei [{sec}]"
+                "{path}:{line}: pankissa vain [DEFAULT], [program P] ja [10], ei [{sec}]"
             ));
+        }
+        if bank && drum_sec && items.iter().any(|(k, _, _)| k != "kit") {
+            return Err(format!("{path}:{line}: pankin [10]-osiossa vain kit"));
         }
         let song_sec = sec == "song";
         if !song_sec && sec != "DEFAULT" && key.is_none() {
@@ -680,6 +685,14 @@ fn make_instrument(
                 }
                 inst.extend(prog.iter().map(|(k, v)| (*k, v.clone())));
             }
+        }
+    } else if inst.get("kit").is_some_and(|v| v.s() == "standard") {
+        // kappale ei valitse settiä soittimella: pankin setti
+        let drums = Sec::Key(Some(DRUM_CH as i32 + 1), None);
+        if let Some(bank) = get_bank(drums).or(bank.map(|s| s.to_string()))
+            && let Some(m) = cache.get(&bank)?.get(&drums)
+        {
+            inst.extend(m.iter().map(|(k, v)| (*k, v.clone())));
         }
     }
     let mut order = Vec::new();

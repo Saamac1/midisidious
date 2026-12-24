@@ -183,7 +183,7 @@ fn settings_errors_tell_the_line() {
     assert_eq!(e, "a.mid.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0");
     let e = load("[song]\nbank = ei\n").unwrap_err();
     assert!(
-        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, scifi)"),
+        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, popjazz, scifi)"),
         "{e}"
     );
     let e = load("[17]\n").unwrap_err();
@@ -475,4 +475,25 @@ fn a_loop_goes_on_over_silence_at_its_end() {
     run(&mut m, 44100 * 2 + 4410);
     assert!(m.playing());
     assert_eq!(m.position_ms(), 100);
+}
+
+#[test]
+fn a_bank_picks_the_kit_unless_the_song_does() {
+    use midisidious::kit;
+    let banks = Banks::builtin();
+    let get = |prog, bank, set: Option<&str>| {
+        let keys: Vec<_> = set
+            .iter()
+            .map(|k| ("kit".to_string(), k.to_string()))
+            .collect();
+        midisidious::instrument(prog, true, bank, &keys, &banks, "x", 1)
+            .unwrap()
+            .kit
+    };
+    assert_eq!(get(None, Some("popjazz"), None), kit::POP);
+    assert_eq!(get(Some(0), Some("popjazz"), None), kit::POP);
+    assert_eq!(get(Some(32), Some("popjazz"), None), kit::JAZZ);
+    assert_eq!(get(Some(40), Some("popjazz"), None), kit::BRUSH);
+    assert_eq!(get(None, Some("popjazz"), Some("standard")), kit::STANDARD);
+    assert_eq!(get(None, Some("scifi"), None), kit::STANDARD);
 }

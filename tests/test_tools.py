@@ -230,6 +230,20 @@ class Mid2cTest(unittest.TestCase):
                           "[program 49]\nwave = saw\n")                # ei koske rumpukanavaa
         self.assertEqual(sw["insts"][9]["kit"], "standard")
         self.assertEqual([(p["wave"], p["kit"]) for p in sw["prog"]], [("drums", "orchestra")])
+        for prog, kit in ((32, "jazz"), (40, "brush"), (48, "orchestra"), (25, "standard"), (None, "standard")):
+            self.assertEqual(mid2c.default_instrument(prog, 9)["kit"], kit)
+        pop = self.convert(midi([[(0, b"\x99\x24\x64"), (10, b"\x89\x24\x00")]]), "[10]\nkit = pop\n")
+        self.assertIn("MUS_KIT_POP, ", mid2c.c_inst(pop["insts"][9]))
+
+    def test_bank_kit(self):
+        def kit(prog, bank="popjazz", **sec):
+            return mid2c.make_instrument(9, prog, {(10, None): sec} if sec else {}, bank)["kit"]
+        for prog, want in ((None, "pop"), (0, "pop"), (32, "jazz"), (40, "brush"), (48, "orchestra")):
+            self.assertEqual(kit(prog), want)
+        self.assertEqual(kit(None, kit="standard"), "standard")             # kappaleen asetus voittaa
+        self.assertEqual(kit(None, None), "standard")
+        self.assertEqual(kit(None, "fantasy"), "standard")
+        self.assertEqual(mid2c.make_instrument(9, None, {(10, None): {"bank": "popjazz"}})["kit"], "pop")   # [10] bank
 
     def test_gm_bank(self):
         for p in range(128):                                         # jokainen soitin kelpaa C-dataksi
@@ -346,7 +360,8 @@ class Mid2cTest(unittest.TestCase):
                          ("[program 1]\nbank = testi\n", r"bank valitaan")):
             with self.assertRaisesRegex(mid2c.MidiError, msg):
                 self.convert(midi([notes]), cfg)
-        for text, msg in (("[3]\nsub = 1\n", r"pankissa vain \[DEFAULT\] ja \[program P\], ei \[3\]"),
+        for text, msg in (("[3]\nsub = 1\n", r"pankissa vain \[DEFAULT\], \[program P\] ja \[10\], ei \[3\]"),
+                          ("[10]\nvolume = 1\n", r"pankin \[10\]-osiossa vain kit"),
                           ("[song]\nvolume = 1\n", r"ei \[song\]"),
                           ("[program 2]\nbank = testi\n", r"pankki ei voi valita pankkia"),
                           ("[program 2]\ncutoff = 5\n", r"cutoff = 5 ei ole välillä")):
@@ -407,10 +422,10 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(mid2c.make_instrument(0, 46, key)["noise"], 0)
         self.assertGreater(mid2c.make_instrument(0, 46, {})["noise"], 0)
         self.assertEqual(mid2c.make_instrument(0, 46, {}, "scifi")["noise"], 0)
-        for name, n in (("fantasy", 60), ("chiptune", 128)):
+        for name, n in (("fantasy", 60), ("chiptune", 128), ("popjazz", 67)):
             b = mid2c.read_bank(name)
             self.assertGreaterEqual(len(b) - 1, n)
-            for (_, prog) in [k for k in b if k != "DEFAULT"]:
+            for (_, prog) in [k for k in b if k != "DEFAULT" and k[1]]:
                 i = mid2c.make_instrument(0, prog - 1, {}, name)
                 self.assertTrue(mid2c.c_inst(i).startswith("{MUS_"), (name, prog))
                 if name == "chiptune":
@@ -475,7 +490,7 @@ class Mid2cTest(unittest.TestCase):
                          ("[program 0]\nvolume = 1\n", r"tuntematon osio \[program 0\]"),
                          ("[program 129]\nvolume = 1\n", r"tuntematon osio \[program 129\]"),
                          ("[17 program 3]\nvolume = 1\n", r"tuntematon osio \[17 program 3\]"),
-                         ("[10]\nkit = jazz\n", r"tuntematon kit = jazz"),
+                         ("[10]\nkit = juusto\n", r"tuntematon kit = juusto"),
                          ("[2]\ntremolo = 2\n", r"tremolo = 2 ei ole välillä"),
                          ("[2]\nring_mix = -1\n", r"ring_mix = -1 ei ole välillä"),
                          ("[song]\nreverb = 2\n", r"reverb = 2 ei ole välillä"),

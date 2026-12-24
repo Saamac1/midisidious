@@ -64,9 +64,9 @@ vakiona `midisidious::PORTED_FROM`.
 
 `tests/vs_c.rs` soittaa samat kappaleet `tools/render.py`:llä ja tällä cratella ja vertaa
 16-bittisiä näytteitä. Testikappale tehdään testissä: kaikki 128 GM-soitinta 15 kanavalla
-soitinvaihtoineen, molemmat rumpusetit, ohjaimet (7, 10, 11, 64, 91, 120, 121, 123), taivutus ja
-tempomuutokset. Se soitetaan GM-pankilla, scifi-pankilla ja kaiulla, fantasy- ja chiptune-pankeilla, asetustiedostolla
-(arpeggio, glide, sync, unison, wavetable, FM, jouset, modaalisynteesi, kielet, orkesterisetti) ja ruututilassa, ja
+soitinvaihtoineen, rumpusetit (vakio, orkesteri, jazz, vispilät), ohjaimet (7, 10, 11, 64, 91, 120, 121, 123), taivutus ja
+tempomuutokset. Se soitetaan GM-pankilla, scifi-pankilla ja kaiulla, fantasy-, chiptune- ja popjazz-pankeilla, asetustiedostolla
+(arpeggio, glide, sync, unison, wavetable, FM, jouset, modaalisynteesi, kielet, orkesterisetti), popsetillä ja ruututilassa, ja
 lisäksi soitetaan `songs/merimies.mid`. Intel-Macilla tulos on tavu tavulta sama; muualla
 sallitaan pieni ero (libm voi pyöristää toisin). Testi ohitetaan, jos python3:a tai
 C-kääntäjää ei ole.

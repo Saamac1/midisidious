@@ -275,6 +275,234 @@ pub(crate) fn exp_coef(sec: f32, rate: i32) -> f32 {
 }
 
 /// isku: lineaarisesti ylös, eksponentiaalisesti alas
+/// Rumpusettien jazz, brush ja pop taulukko: yksi rivi = yksi rummun osa (C: `KIT_PART`).
+const KJ: u8 = 1;
+const KB: u8 = 2;
+const KP: u8 = 4;
+
+struct KitPart {
+    kits: u8,
+    note: i32,
+    wave: u8,
+    ftype: u8,
+    att: f32,
+    dur: f32,
+    vol: f32,
+    hard: f32,
+    f0: f32,
+    f1: f32,
+    fdur: f32,
+    q: f32,
+    bright: f32,
+}
+
+const fn kl(kits: u8, note: i32, wave: u8, ftype: u8, p: [f32; 9]) -> KitPart {
+    KitPart {
+        kits,
+        note,
+        wave,
+        ftype,
+        att: p[0],
+        dur: p[1],
+        vol: p[2],
+        hard: p[3],
+        f0: p[4],
+        f1: p[5],
+        fdur: p[6],
+        q: p[7],
+        bright: p[8],
+    }
+}
+
+#[rustfmt::skip]
+static KIT_PART: [KitPart; 116] = [
+/*KIT*/
+    // jazzbasso: pieni ja viritetty, soi, huopanuija
+    kl(KJ | KB, 36, W_SINE, F_NONE, [0.002, 0.6, 0.992, 0.0, 105.0, 62.0, 0.07, 0.0, 0.0]),
+    kl(KJ | KB, 36, W_SINE, F_NONE, [0.002, 0.22, 0.352, 0.5, 190.0, 125.0, 0.05, 0.0, 0.0]),
+    kl(KJ | KB, 36, W_NOISE, F_LOW, [0.002, 0.035, 0.72, 0.6, 650.0, 0.0, 0.0, 0.7, 0.8]),
+    // popbasso: tiukka, vaimennettu, naksahdus
+    kl(KP, 36, W_SINE, F_NONE, [0.002, 0.34, 1.176, 0.0, 150.0, 50.0, 0.07, 0.0, 0.0]),
+    kl(KP, 36, W_TRI, F_NONE, [0.002, 0.05, 0.616, 0.4, 420.0, 90.0, 0.02, 0.0, 0.0]),
+    kl(KP, 36, W_NOISE, F_BAND, [0.002, 0.018, 1.008, 0.7, 3600.0, 0.0, 0.0, 1.0, 0.4]),
+    // jazzvirveli: korkea vire, matto sihisee
+    kl(KJ, 38, W_SINE, F_NONE, [0.002, 0.24, 0.34, 0.0, 228.0, 205.0, 0.03, 0.0, 0.0]),
+    kl(KJ, 38, W_SINE, F_NONE, [0.002, 0.15, 0.2, 0.5, 392.0, 372.0, 0.03, 0.0, 0.0]),
+    kl(KJ, 38, W_NOISE, F_BAND, [0.002, 0.26, 0.55, 0.3, 4200.0, 0.0, 0.0, 0.8, 0.5]),
+    kl(KJ, 38, W_NOISE, F_HIGH, [0.002, 0.17, 0.24, 0.5, 7000.0, 0.0, 0.0, 0.7, 0.0]),
+    // popvirveli: syvä runko, terävä isku, lyhyt huone
+    kl(KP, 38, W_SINE, F_NONE, [0.002, 0.22, 0.55, 0.0, 205.0, 172.0, 0.04, 0.0, 0.0]),
+    kl(KP, 38, W_SINE, F_NONE, [0.002, 0.12, 0.25, 0.5, 335.0, 310.0, 0.03, 0.0, 0.0]),
+    kl(KP, 38, W_NOISE, F_HIGH, [0.002, 0.24, 0.42, 0.2, 2200.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KP, 38, W_NOISE, F_BAND, [0.012, 0.42, 0.32, 0.0, 1700.0, 0.0, 0.0, 0.7, 0.0]),
+    kl(KP, 38, W_NOISE, F_BAND, [0.002, 0.02, 0.7, 0.7, 3200.0, 0.0, 0.0, 0.9, 0.0]),
+    // kanttilyönti: kehä soi
+    kl(KJ, 40, W_SINE, F_NONE, [0.002, 0.2, 0.27, 0.0, 250.0, 225.0, 0.03, 0.0, 0.0]),
+    kl(KJ, 40, W_SINE, F_NONE, [0.002, 0.13, 0.306, 0.4, 520.0, 500.0, 0.02, 0.0, 0.0]),
+    kl(KJ, 40, W_SINE, F_NONE, [0.002, 0.05, 0.18, 0.6, 1480.0, 1440.0, 0.01, 0.0, 0.0]),
+    kl(KJ, 40, W_NOISE, F_BAND, [0.002, 0.28, 0.54, 0.0, 4600.0, 0.0, 0.0, 0.8, 0.5]),
+    // kanttilyönti
+    kl(KP, 40, W_SINE, F_NONE, [0.002, 0.18, 0.45, 0.0, 235.0, 205.0, 0.03, 0.0, 0.0]),
+    kl(KP, 40, W_SINE, F_NONE, [0.002, 0.12, 0.35, 0.4, 560.0, 530.0, 0.02, 0.0, 0.0]),
+    kl(KP, 40, W_NOISE, F_HIGH, [0.002, 0.22, 0.5, 0.0, 2800.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KP, 40, W_NOISE, F_BAND, [0.012, 0.4, 0.3, 0.0, 1900.0, 0.0, 0.0, 0.7, 0.0]),
+    // vispilän napautus: pehmeä aluke, vähän runkoa
+    kl(KB, 38, W_NOISE, F_BAND, [0.005, 0.13, 0.8, 0.3, 2600.0, 0.0, 0.0, 0.6, 0.7]),
+    kl(KB, 38, W_NOISE, F_HIGH, [0.004, 0.09, 0.22, 0.5, 6500.0, 0.0, 0.0, 0.7, 0.0]),
+    kl(KB, 38, W_SINE, F_NONE, [0.002, 0.12, 0.13, 0.6, 225.0, 205.0, 0.03, 0.0, 0.0]),
+    // vispilän läimäys
+    kl(KB, 39, W_NOISE, F_BAND, [0.003, 0.2, 0.95, 0.2, 2300.0, 0.0, 0.0, 0.6, 0.7]),
+    kl(KB, 39, W_NOISE, F_HIGH, [0.002, 0.15, 0.35, 0.4, 6000.0, 0.0, 0.0, 0.7, 0.0]),
+    kl(KB, 39, W_SINE, F_NONE, [0.002, 0.18, 0.24, 0.5, 222.0, 200.0, 0.03, 0.0, 0.0]),
+    // vispilän pyöräytys: kohina nousee ja laskee
+    kl(KB, 40, W_NOISE, F_BAND, [0.13, 0.7, 0.275, 0.0, 2900.0, 0.0, 0.0, 0.6, 0.4]),
+    kl(KB, 40, W_NOISE, F_HIGH, [0.17, 0.55, 0.066, 0.0, 6500.0, 0.0, 0.0, 0.7, 0.0]),
+    // kehälyönti: puu
+    kl(KJ | KB | KP, 37, W_SINE, F_NONE, [0.002, 0.05, 0.32, 0.3, 1720.0, 1680.0, 0.01, 0.0, 0.0]),
+    kl(KJ | KB | KP, 37, W_SINE, F_NONE, [0.002, 0.08, 0.28, 0.0, 840.0, 820.0, 0.01, 0.0, 0.0]),
+    kl(KJ | KB | KP, 37, W_NOISE, F_BAND, [0.002, 0.03, 0.48, 0.5, 2600.0, 0.0, 0.0, 1.2, 0.0]),
+    // taputus: kaksi kämmenparia
+    kl(KJ | KP, 39, W_NOISE, F_BAND, [0.002, 0.2, 0.95, 0.0, 1250.0, 0.0, 0.0, 1.3, 0.0]),
+    kl(KJ | KP, 39, W_NOISE, F_BAND, [0.014, 0.16, 0.8, 0.0, 1900.0, 0.0, 0.0, 1.4, 0.0]),
+    kl(KJ | KP, 39, W_NOISE, F_HIGH, [0.002, 0.05, 0.2, 0.0, 3500.0, 0.0, 0.0, 0.7, 0.0]),
+    // hi-hat kiinni
+    kl(KJ | KB, 42, W_NOISE, F_HIGH, [0.002, 0.07, 0.34, 0.2, 7600.0, 0.0, 0.0, 0.7, 0.3]),
+    kl(KJ | KB, 42, W_NOISE, F_BAND, [0.002, 0.05, 0.5, 0.4, 5200.0, 0.0, 0.0, 3.0, 0.0]),
+    kl(KP, 42, W_NOISE, F_HIGH, [0.002, 0.06, 0.42, 0.2, 8200.0, 0.0, 0.0, 0.7, 0.3]),
+    kl(KP, 42, W_NOISE, F_BAND, [0.002, 0.045, 0.6, 0.4, 6300.0, 0.0, 0.0, 4.0, 0.0]),
+    // hi-hat jalalla: tsik
+    kl(KJ | KB | KP, 44, W_NOISE, F_BAND, [0.002, 0.075, 0.8, 0.0, 3900.0, 0.0, 0.0, 1.6, 0.0]),
+    kl(KJ | KB | KP, 44, W_NOISE, F_HIGH, [0.002, 0.055, 0.28, 0.0, 7800.0, 0.0, 0.0, 0.7, 0.0]),
+    // hi-hat auki: kiinni lyönti tai jalka katkaisee
+    kl(KJ | KB | KP, 46, W_NOISE, F_HIGH, [0.002, 0.75, 0.3, 0.0, 7200.0, 0.0, 0.0, 0.7, 0.3]),
+    kl(KJ | KB | KP, 46, W_NOISE, F_BAND, [0.002, 0.6, 0.4, 0.0, 5200.0, 0.0, 0.0, 4.0, 0.0]),
+    kl(KJ | KB | KP, 46, W_NOISE, F_BAND, [0.002, 0.45, 0.35, 0.0, 8300.0, 0.0, 0.0, 5.0, 0.0]),
+    // ride: kapulan piste, metallin osasävelet, hiljainen matto
+    kl(KJ | KP, 51, W_SINE, F_NONE, [0.002, 1.1, 0.062, 0.3, 2470.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KP, 51, W_SINE, F_NONE, [0.002, 0.8, 0.069, 0.4, 3610.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KP, 51, W_SINE, F_NONE, [0.002, 0.5, 0.062, 0.5, 5230.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KP, 51, W_NOISE, F_HIGH, [0.002, 0.045, 0.5, 0.5, 6000.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KJ | KP, 51, W_NOISE, F_HIGH, [0.002, 1.5, 0.144, 0.0, 6800.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KJ | KP, 51, W_NOISE, F_BAND, [0.002, 2.0, 0.2, 0.3, 4100.0, 0.0, 0.0, 4.0, 0.0]),
+    // ride vispilällä: matto edellä
+    kl(KB, 51, W_SINE, F_NONE, [0.002, 0.7, 0.033, 0.3, 2470.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KB, 51, W_NOISE, F_BAND, [0.004, 0.07, 0.65, 0.4, 4800.0, 0.0, 0.0, 0.7, 0.0]),
+    kl(KB, 51, W_NOISE, F_HIGH, [0.002, 1.2, 0.169, 0.0, 6200.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KB, 51, W_NOISE, F_BAND, [0.002, 1.6, 0.169, 0.0, 3900.0, 0.0, 0.0, 4.0, 0.0]),
+    // toinen ride: tummempi, niitit
+    kl(KJ, 59, W_SINE, F_NONE, [0.002, 1.4, 0.072, 0.3, 2090.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ, 59, W_SINE, F_NONE, [0.002, 0.9, 0.066, 0.4, 3170.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ, 59, W_NOISE, F_HIGH, [0.002, 0.04, 0.42, 0.5, 5200.0, 0.0, 0.0, 0.7, 0.0]),
+    kl(KJ, 59, W_NOISE, F_HIGH, [0.002, 2.8, 0.18, 0.0, 7600.0, 0.0, 0.0, 0.7, 0.0]),
+    kl(KJ, 59, W_NOISE, F_BAND, [0.002, 2.2, 0.24, 0.0, 3500.0, 0.0, 0.0, 4.0, 0.0]),
+    // riden kupu
+    kl(KJ | KB | KP, 53, W_SINE, F_NONE, [0.002, 1.6, 0.094, 0.0, 1180.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 53, W_SINE, F_NONE, [0.002, 1.2, 0.083, 0.2, 1985.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 53, W_SINE, F_NONE, [0.002, 0.9, 0.055, 0.3, 3140.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 53, W_NOISE, F_HIGH, [0.002, 1.0, 0.05, 0.0, 6500.0, 0.0, 0.0, 0.7, 0.0]),
+    // symbaali: ohut, tumma
+    kl(KJ | KB, 49, W_NOISE, F_HIGH, [0.002, 2.4, 0.3, 0.0, 4300.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KJ | KB, 49, W_NOISE, F_BAND, [0.002, 2.0, 0.42, 0.0, 2700.0, 0.0, 0.0, 3.0, 0.0]),
+    kl(KJ | KB, 49, W_NOISE, F_BAND, [0.002, 1.4, 0.38, 0.0, 4900.0, 0.0, 0.0, 4.0, 0.0]),
+    kl(KJ | KB, 49, W_NOISE, F_BAND, [0.002, 0.12, 0.4, 0.6, 1800.0, 0.0, 0.0, 0.8, 0.0]),
+    // symbaali: kirkas
+    kl(KP, 49, W_NOISE, F_HIGH, [0.002, 2.6, 0.36, 0.0, 5200.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KP, 49, W_NOISE, F_BAND, [0.002, 2.1, 0.36, 0.0, 3600.0, 0.0, 0.0, 3.0, 0.0]),
+    kl(KP, 49, W_NOISE, F_BAND, [0.002, 1.5, 0.4, 0.0, 6400.0, 0.0, 0.0, 4.0, 0.0]),
+    kl(KP, 49, W_NOISE, F_BAND, [0.002, 0.1, 0.45, 0.5, 2500.0, 0.0, 0.0, 0.8, 0.0]),
+    // china: räikeä
+    kl(KJ | KB | KP, 52, W_NOISE, F_HIGH, [0.002, 1.5, 0.256, 0.0, 3600.0, 0.0, 0.0, 0.7, 0.4]),
+    kl(KJ | KB | KP, 52, W_NOISE, F_BAND, [0.002, 1.1, 0.56, 0.0, 2300.0, 0.0, 0.0, 2.5, 0.0]),
+    kl(KJ | KB | KP, 52, W_NOISE, F_BAND, [0.002, 0.8, 0.4, 0.0, 4400.0, 0.0, 0.0, 3.0, 0.0]),
+    // splash
+    kl(KJ | KB | KP, 55, W_NOISE, F_HIGH, [0.002, 0.7, 0.34, 0.0, 6200.0, 0.0, 0.0, 0.7, 0.3]),
+    kl(KJ | KB | KP, 55, W_NOISE, F_BAND, [0.002, 0.55, 0.5, 0.0, 5100.0, 0.0, 0.0, 3.0, 0.0]),
+    // jazztomi: avoin, korkea vire
+    kl(KJ | KB, 41, W_SINE, F_NONE, [0.002, 0.55, 0.62, 0.0, 108.0, 86.0, 0.1, 0.0, 0.0]),
+    kl(KJ | KB, 41, W_SINE, F_NONE, [0.002, 0.25, 0.2, 0.5, 172.0, 150.0, 0.08, 0.0, 0.0]),
+    kl(KJ | KB, 41, W_NOISE, F_BAND, [0.002, 0.03, 0.45, 0.6, 1700.0, 0.0, 0.0, 0.8, 0.0]),
+    // poptomi: painuva sävel
+    kl(KP, 41, W_SINE, F_NONE, [0.002, 0.5, 0.85, 0.0, 96.0, 60.0, 0.14, 0.0, 0.0]),
+    kl(KP, 41, W_TRI, F_NONE, [0.002, 0.18, 0.25, 0.4, 165.0, 115.0, 0.08, 0.0, 0.0]),
+    kl(KP, 41, W_NOISE, F_BAND, [0.002, 0.03, 0.7, 0.6, 2400.0, 0.0, 0.0, 0.8, 0.0]),
+    // tamburiini
+    kl(KJ | KB | KP, 54, W_NOISE, F_BAND, [0.002, 0.22, 0.7, 0.0, 7600.0, 0.0, 0.0, 4.0, 0.0]),
+    kl(KJ | KB | KP, 54, W_NOISE, F_HIGH, [0.002, 0.16, 0.28, 0.0, 9000.0, 0.0, 0.0, 0.7, 0.0]),
+    kl(KJ | KB | KP, 54, W_NOISE, F_BAND, [0.002, 0.05, 0.4, 0.5, 5200.0, 0.0, 0.0, 3.0, 0.0]),
+    // lehmänkello
+    kl(KJ | KB | KP, 56, W_SINE, F_NONE, [0.002, 0.32, 0.15, 0.0, 587.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 56, W_SINE, F_NONE, [0.002, 0.28, 0.15, 0.0, 845.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 56, W_NOISE, F_BAND, [0.002, 0.03, 0.3, 0.4, 2600.0, 0.0, 0.0, 1.5, 0.0]),
+    // bongot
+    kl(KJ | KB | KP, 60, W_SINE, F_NONE, [0.002, 0.16, 0.45, 0.0, 430.0, 395.0, 0.03, 0.0, 0.0]),
+    kl(KJ | KB | KP, 60, W_SINE, F_NONE, [0.002, 0.08, 0.15, 0.4, 830.0, 790.0, 0.02, 0.0, 0.0]),
+    kl(KJ | KB | KP, 60, W_NOISE, F_BAND, [0.002, 0.02, 0.3, 0.5, 2600.0, 0.0, 0.0, 1.0, 0.0]),
+    // conga, vaimennettu
+    kl(KJ | KB | KP, 62, W_SINE, F_NONE, [0.002, 0.07, 0.5, 0.0, 330.0, 310.0, 0.02, 0.0, 0.0]),
+    kl(KJ | KB | KP, 62, W_NOISE, F_BAND, [0.002, 0.04, 0.6, 0.4, 1700.0, 0.0, 0.0, 1.0, 0.0]),
+    // congat, avoin
+    kl(KJ | KB | KP, 63, W_SINE, F_NONE, [0.002, 0.34, 0.51, 0.0, 262.0, 242.0, 0.04, 0.0, 0.0]),
+    kl(KJ | KB | KP, 63, W_SINE, F_NONE, [0.002, 0.14, 0.136, 0.4, 480.0, 460.0, 0.03, 0.0, 0.0]),
+    kl(KJ | KB | KP, 63, W_NOISE, F_BAND, [0.002, 0.025, 0.297, 0.5, 1500.0, 0.0, 0.0, 1.0, 0.0]),
+    // timbalet
+    kl(KJ | KB | KP, 65, W_SINE, F_NONE, [0.002, 0.3, 0.315, 0.0, 340.0, 318.0, 0.03, 0.0, 0.0]),
+    kl(KJ | KB | KP, 65, W_SINE, F_NONE, [0.002, 0.25, 0.154, 0.0, 790.0, 770.0, 0.03, 0.0, 0.0]),
+    kl(KJ | KB | KP, 65, W_NOISE, F_HIGH, [0.002, 0.05, 0.175, 0.4, 3500.0, 0.0, 0.0, 0.7, 0.0]),
+    // agogo
+    kl(KJ | KB | KP, 67, W_SINE, F_NONE, [0.002, 0.4, 0.165, 0.0, 900.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 67, W_SINE, F_NONE, [0.002, 0.3, 0.11, 0.0, 1385.0, 0.0, 0.0, 0.0, 0.0]),
+    // cabasa
+    kl(KJ | KB | KP, 69, W_NOISE, F_HIGH, [0.012, 0.07, 0.4, 0.0, 6500.0, 0.0, 0.0, 0.7, 0.0]),
+    // marakassi
+    kl(KJ | KB | KP, 70, W_NOISE, F_BAND, [0.008, 0.055, 0.8, 0.0, 6200.0, 0.0, 0.0, 1.5, 0.0]),
+    // shaker
+    kl(KJ | KB | KP, 82, W_NOISE, F_BAND, [0.018, 0.09, 0.7, 0.0, 7200.0, 0.0, 0.0, 1.3, 0.0]),
+    // klaavit
+    kl(KJ | KB | KP, 75, W_SINE, F_NONE, [0.002, 0.09, 0.325, 0.0, 2480.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 75, W_SINE, F_NONE, [0.002, 0.05, 0.078, 0.4, 4900.0, 0.0, 0.0, 0.0, 0.0]),
+    // puupalikat
+    kl(KJ | KB | KP, 76, W_SINE, F_NONE, [0.002, 0.09, 0.35, 0.0, 1080.0, 1050.0, 0.01, 0.0, 0.0]),
+    kl(KJ | KB | KP, 76, W_SINE, F_NONE, [0.002, 0.05, 0.14, 0.0, 1890.0, 1850.0, 0.01, 0.0, 0.0]),
+    kl(KJ | KB | KP, 76, W_NOISE, F_BAND, [0.002, 0.012, 0.21, 0.0, 3000.0, 0.0, 0.0, 1.0, 0.0]),
+    // triangeli, vaimennettu
+    kl(KJ | KB | KP, 80, W_SINE, F_NONE, [0.002, 0.14, 0.13, 0.0, 4180.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 80, W_SINE, F_NONE, [0.002, 0.1, 0.1, 0.0, 6720.0, 0.0, 0.0, 0.0, 0.0]),
+    // triangeli
+    kl(KJ | KB | KP, 81, W_SINE, F_NONE, [0.002, 1.8, 0.078, 0.0, 4180.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 81, W_SINE, F_NONE, [0.002, 1.5, 0.06, 0.0, 6720.0, 0.0, 0.0, 0.0, 0.0]),
+    kl(KJ | KB | KP, 81, W_SINE, F_NONE, [0.002, 0.9, 0.036, 0.0, 9350.0, 0.0, 0.0, 0.0, 0.0]),
+/*KIT*/
+];
+
+/// nuotti -> (taulukon rumpu, vire, paikka)
+fn kit_note(note: i32) -> (i32, f32, f32) {
+    match note {
+        25 => (38, 1.0, 0.0),
+        35 => (36, 0.92, 0.0),
+        42 | 44 | 46 => (note, 1.0, -0.3),
+        41 | 43 | 45 | 47 | 48 | 50 => (
+            41,
+            1.0 + 0.11 * (note - 41) as f32,
+            0.4 - 0.08 * (note - 41) as f32,
+        ),
+        49 | 55 => (note, 1.0, -0.35),
+        57 => (49, 0.88, 0.35),
+        52 => (note, 1.0, 0.35),
+        51 | 53 | 59 => (note, 1.0, 0.4),
+        54 | 69 | 70 | 82 => (note, 1.0, 0.25),
+        56 => (note, 1.0, 0.15),
+        60 => (note, 1.0, -0.2),
+        61 => (60, 0.72, -0.2),
+        62 | 63 => (note, 1.0, -0.25),
+        64 => (63, 0.78, -0.25),
+        65 => (note, 1.0, 0.2),
+        66 => (65, 0.74, 0.2),
+        68 => (67, 0.75, 0.0),
+        77 => (76, 0.78, 0.0),
+        _ => (note, 1.0, 0.0),
+    }
+}
+
 fn perc_level(v: &mut Voice, t: f32) -> f32 {
     if t < v.attack {
         let lo = if v.p0 > 0.0001 { v.p0 } else { 0.0001 };
@@ -1124,6 +1352,62 @@ impl Mds {
         }
     }
 
+    /// Setit jazz, brush ja pop: true = soitettu, false = vakiosetin ääni
+    fn kit_drum(&mut self, ch: usize, note: i32, vel: f32, bit: u8) -> bool {
+        let (mut base, mut tune, pan) = kit_note(note);
+        if bit == KP && note == 59 {
+            base = 51;
+        }
+        if bit == KB && note == 59 {
+            base = 51;
+            tune = 0.88;
+        }
+        let rate = self.rate as f32;
+        if note == 42 || note == 44 {
+            // avoin hi-hat sulkeutuu
+            for v in self.v.iter_mut() {
+                if v.active == 0 || v.perc == 0 || v.ch as usize != ch || v.note != 46 {
+                    continue;
+                }
+                let lvl = perc_level(v, v.n as f32 / rate);
+                v.peak = lvl;
+                v.p0 = lvl;
+                v.attack = 0.002;
+                v.decay = 0.04;
+                v.n = 0;
+                v.len = (0.042 * rate + 0.5) as u32;
+            }
+        }
+        self.dpan = pan;
+        let dvel = self.dvel;
+        let mut hit = false;
+        for p in KIT_PART.iter() {
+            if p.note != base || p.kits & bit == 0 {
+                continue;
+            }
+            let vol = p.vol * vel * (1.0 - p.hard + p.hard * dvel);
+            let f = p.f0 * tune;
+            hit = true;
+            let i = if p.wave == W_NOISE {
+                let i = self.drum_voice(ch, W_NOISE, 0.0, 0.0, 0.0, p.dur, vol);
+                let mut fq = f * (1.0 + p.bright * (dvel - 0.7)) * self.tune[ch];
+                if self.tune[ch] != 1.0 {
+                    fq = fq.clamp(20.0, 0.45 * rate);
+                }
+                let v = &mut self.v[i];
+                v.filtered = 1;
+                biquad_set(&mut v.flt, p.ftype, fq, p.q, self.rate);
+                i
+            } else {
+                self.drum_voice(ch, p.wave, f, p.f1 * tune, p.fdur, p.dur, vol)
+            };
+            let v = &mut self.v[i];
+            v.attack = p.att;
+            v.len = ((p.att + p.dur) * rate + 0.5) as u32;
+        }
+        hit
+    }
+
     fn drum(&mut self, ch: usize, mut note: i32, mut vel: f32, kit: u8) {
         if vel <= 0.0 {
             return;
@@ -1132,6 +1416,12 @@ impl Mds {
         self.dnote = note as u8;
         self.dcomp = 0;
         self.dpan = 0.0;
+        if (mk::JAZZ..=mk::POP).contains(&kit) {
+            if self.kit_drum(ch, note, vel, 1 << (kit - mk::JAZZ)) {
+                return;
+            }
+            self.dpan = 0.0;
+        }
         if kit == mk::ORCHESTRA {
             if self.orchestra(ch, note, vel) {
                 return;

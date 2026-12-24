@@ -54,7 +54,7 @@ enum { MUS_MAT_BELL, MUS_MAT_BAR, MUS_MAT_COIN, MUS_MAT_BLADE, MUS_MAT_WOOD, MUS
 #define MDS_STRING_LEN 2048        /* viivelinja: matalin sävel on rate / 2040 (44,1 kHz:llä 21,6 Hz) */
 #define MDS_MODES 12               /* modaalisynteesin resonaattoreita ääntä kohti enintään */
 enum { MUS_FILTER_NONE, MUS_FILTER_LOW, MUS_FILTER_HIGH, MUS_FILTER_BAND };  /* soittimen suodatin */
-enum { MUS_KIT_STANDARD, MUS_KIT_ORCHESTRA };                                /* rumpusetti (MUS_DRUMS) */
+enum { MUS_KIT_STANDARD, MUS_KIT_ORCHESTRA, MUS_KIT_JAZZ, MUS_KIT_BRUSH, MUS_KIT_POP };   /* rumpusetti (MUS_DRUMS) */
 
 typedef struct {
     uint32_t ms;               /* aika kappaleen alusta */

@@ -223,7 +223,7 @@ fn test_song() -> Vec<u8> {
     // rummut: vakiosetti, orkesterisetti (49) ja takaisin; pärinä ja yhtäaikaiset lyönnit
     let mut ev = Vec::new();
     let mut t = 0;
-    for (kit, prog) in [(0, 0u8), (1, 48), (2, 25)] {
+    for (kit, prog) in [(0, 0u8), (1, 48), (2, 25), (3, 32), (4, 40)] {
         ev.push((t, vec![0xC9, prog]));
         for n in 25..=82u8 {
             ev.push((t, vec![0x99, n, 60 + (n * 3) % 67]));
@@ -401,11 +401,11 @@ fn scifi_bank_and_reverb_are_the_same() {
 }
 
 #[test]
-fn fantasy_and_chiptune_banks_are_the_same() {
+fn fantasy_chiptune_and_popjazz_banks_are_the_same() {
     if !tools_available() {
         return;
     }
-    for bank in ["fantasy", "chiptune"] {
+    for bank in ["fantasy", "chiptune", "popjazz"] {
         let opt = SongOptions {
             bank: Some(bank.into()),
             ..Default::default()
@@ -423,6 +423,22 @@ fn settings_are_the_same() {
         "cfg",
         &song_file(),
         Some(&cfg_file()),
+        &[],
+        SongOptions::default(),
+    );
+}
+
+#[test]
+fn pop_kit_is_the_same() {
+    if !tools_available() {
+        return;
+    }
+    let cfg = tmp("testi-pop.cfg");
+    std::fs::write(&cfg, "[10]\nkit = pop\n").unwrap();
+    compare(
+        "pop",
+        &song_file(),
+        Some(&cfg),
         &[],
         SongOptions::default(),
     );
