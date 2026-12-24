@@ -407,7 +407,7 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(mid2c.make_instrument(0, 46, key)["noise"], 0)
         self.assertGreater(mid2c.make_instrument(0, 46, {})["noise"], 0)
         self.assertEqual(mid2c.make_instrument(0, 46, {}, "scifi")["noise"], 0)
-        for name, n in (("fantasy", 60), ("chiptune", 128)):
+        for name, n in (("fantasy", 60), ("chiptune", 128), ("popjazz", 67)):
             b = mid2c.read_bank(name)
             self.assertGreaterEqual(len(b) - 1, n)
             for (_, prog) in [k for k in b if k != "DEFAULT"]:

@@ -390,6 +390,7 @@ impl Banks {
         b.add("scifi", include_str!("../../tools/banks/scifi.cfg"));
         b.add("fantasy", include_str!("../../tools/banks/fantasy.cfg"));
         b.add("chiptune", include_str!("../../tools/banks/chiptune.cfg"));
+        b.add("popjazz", include_str!("../../tools/banks/popjazz.cfg"));
         b
     }
 

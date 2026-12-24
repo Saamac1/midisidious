@@ -183,7 +183,7 @@ fn settings_errors_tell_the_line() {
     assert_eq!(e, "a.mid.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0");
     let e = load("[song]\nbank = ei\n").unwrap_err();
     assert!(
-        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, scifi)"),
+        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, popjazz, scifi)"),
         "{e}"
     );
     let e = load("[17]\n").unwrap_err();

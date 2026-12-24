@@ -161,7 +161,7 @@ setin (49 = orkesterisetti, muut = vakiosetti).
 
 ### Äänipankit
 
-GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` (tai `fantasy`, `chiptune`) koko kappaleelle,
+GM-pankin päälle voi valita äänipankin: `[song] bank = scifi` (tai `fantasy`, `chiptune`, `popjazz`) koko kappaleelle,
 `[N] bank = scifi` yhdelle kanavalle tai `render.py --bank scifi`. Pankki on samaa
 INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFAULT]` ja
 `[program P]`. Pankin `[DEFAULT]` on sen soittimien yhteinen pohja: soitin, jota pankissa ei
@@ -197,6 +197,22 @@ nykysoitin, joten tavallinen kappale vaihtuu suoraan vanhoille soittimille:
 kolmio, saha, kohina, SID-suodatin, rengasmodulaatio ja sync. Osa padeista ja jousista soittaa soinnun
 arpeggiona. `frame_rate = 50` lisää soittorutiinin porrastuksen. Soittimet 7, 10, 13, 25, 31, 33–35 ja 47 ovat
 täsmälleen ne, jotka olivat GM-oletuksina ennen kieli- ja modaalisynteesiä.
+
+**popjazz** (`tools/banks/popjazz.cfg`): jazzklubin ja popstudion soittimia, 67 kpl:
+
+- koskettimet: flyygeli ja poppiano kielisynteesillä (1–2), sähköflyygeli (3), honky-tonk (4), Rhodes-tyylinen (5) ja
+  digitaalinen sähköpiano (6), clavinet (8), jazz- ja rock-urut leslie-huojunnalla (17–19), harmonikka, blueshuuliharppu
+  ja bandoneon (22–24)
+- kitarat ja bassot: nailon, teräs, orkesterikitara, chorus, funk, blues, särö (25–31); pystybasso (33), sormi ja plektra
+  (34–35), nauhaton (36), slap (37–38), syntikkabassot (39–40), banjo (106)
+- puhaltimet: trumpetti, pasuuna, tuuba (57–59), harmon-trumpetti (60), flyygelitorvi (61), big band -sektio (62),
+  syntikkavasket (63–64), saksofonit (65–68), klarinetti (72), jazzhuilu, panhuilu, vihellys (74, 76, 79)
+- mallet: vibrafoni, marimba, ksylofoni (12–14), kalimba (109)
+- jouset ja laulu: viulu, sello, pizzicato (41, 43, 46), studiojouset (49–50), string machine (51–52), taustalaulu (53–54),
+  jazzviulu (111)
+- leadit ja padit: 81, 82, 88–92, 96
+
+Pankki käyttää paljon unisonoa: jos tiheässä popsovituksessa äänet loppuvat, käännä `-DMDS_VOICES=64`:llä.
 
 GM-oletuksista cembalo (7), nailonkitara (25), distortion (31), bassot 33–35 ja harppu (47) ovat näpättyjä
 kieliä, ja kellopeli (10) ja marimba (13) modaalisynteesiä. Jos asetus vaihtaa niiden `wave`-aallon, näppäyksen

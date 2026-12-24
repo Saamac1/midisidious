@@ -401,11 +401,11 @@ fn scifi_bank_and_reverb_are_the_same() {
 }
 
 #[test]
-fn fantasy_and_chiptune_banks_are_the_same() {
+fn fantasy_chiptune_and_popjazz_banks_are_the_same() {
     if !tools_available() {
         return;
     }
-    for bank in ["fantasy", "chiptune"] {
+    for bank in ["fantasy", "chiptune", "popjazz"] {
         let opt = SongOptions {
             bank: Some(bank.into()),
             ..Default::default()
