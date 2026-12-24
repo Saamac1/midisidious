@@ -248,6 +248,8 @@ pub struct Mds {
     frame_acc: f32,
     wt: Arc<Wavetables>,
     looping: Option<u32>,
+    /// Ulkoinen ääni jatkuu vielä (`hold`).
+    held: bool,
     /// nuotteja ilman kappaletta (`note_on`)
     free: bool,
 }
@@ -851,6 +853,7 @@ impl Mds {
             frame_acc: 0.0,
             wt: wavetable::tables(rate),
             looping: None,
+            held: false,
             free: false,
         }
     }
@@ -1651,9 +1654,10 @@ impl Mds {
         self.pos = 0;
         self.fade_step = 0.0;
         self.looping = None;
+        self.held = false;
         self.free = false;
         let Some(song) = song else { return };
-        if song.events.is_empty() {
+        if song.events.is_empty() && song.length_ms == 0 {
             return;
         }
         self.gain = 1.0;
@@ -1827,6 +1831,11 @@ impl Mds {
         self.song.as_ref()
     }
 
+    /// Kohta kappaleessa näytteinä: seuraava [`Mds::sample`] soittaa sen. Silmukassa palaa taaksepäin.
+    pub fn position(&self) -> u64 {
+        self.pos
+    }
+
     /// Kohta kappaleessa millisekunteina.
     pub fn position_ms(&self) -> u64 {
         self.pos * 1000 / self.rate as u64
@@ -1888,6 +1897,8 @@ impl Mds {
             return;
         }
         if self.ev >= song.events.len()
+            && self.looping.is_none()
+            && !self.held
             && self.voices() == 0
             && (self.rv.on == 0 || self.rv.silent > self.rate as u32 / 10)
         {
@@ -1898,17 +1909,37 @@ impl Mds {
     /// Yksi stereonäyte: lisää arvon l:ään ja r:ään (kappaleen volume ja hiljennys mukana).
     /// Tyypillinen taso on noin ±10; skaalaa omalla kertoimella (esim. 0,1).
     pub fn sample(&mut self, l: &mut f32, r: &mut f32) {
-        self.mix::<false>(l, r, &mut [[0.0; 2]; 16]);
+        self.mix::<false>(l, r, &mut [[0.0; 2]; 16], [0.0; 2]);
+    }
+
+    /// Kuten `sample`, mutta kappaleessa soi mukana myös ulkoinen ääni `x`, esimerkiksi laulu:
+    /// `x[0]` ja `x[1]` ovat vasen ja oikea samalla tasolla kuin ulostulo. Ääni saa kappaleen
+    /// kaiun, voimakkuuden ja hiljennyksen. Mitä kohtaa seuraavaksi soitetaan, kertoo
+    /// [`Mds::position`].
+    pub fn sample_with(&mut self, l: &mut f32, r: &mut f32, x: [f32; 2]) {
+        self.mix::<false>(l, r, &mut [[0.0; 2]; 16], x);
+    }
+
+    /// Pitää kappaleen käynnissä nuottien loputtua, kunnes `hold(false)`: ulkoinen ääni voi
+    /// jatkua niitä pitempään. Uusi kappale alkaa ilman pitoa.
+    pub fn hold(&mut self, on: bool) {
+        self.held = on;
     }
 
     /// Kuten `sample`, mutta kanavat erikseen: lisää jokaisen kanavan stereonäytteen `out`-riville.
     /// Master-kaiku ja bassokorostus eivät ole mukana, joten kutsuja voi käsitellä kanavat itse.
     pub fn sample_channels(&mut self, out: &mut [[f32; 2]; 16]) {
-        self.mix::<true>(&mut 0.0, &mut 0.0, out);
+        self.mix::<true>(&mut 0.0, &mut 0.0, out, [0.0; 2]);
     }
 
     #[inline]
-    fn mix<const SPLIT: bool>(&mut self, l: &mut f32, r: &mut f32, out: &mut [[f32; 2]; 16]) {
+    fn mix<const SPLIT: bool>(
+        &mut self,
+        l: &mut f32,
+        r: &mut f32,
+        out: &mut [[f32; 2]; 16],
+        ext: [f32; 2],
+    ) {
         let (frame_rate, bass, volume) = if self.song.is_some() {
             self.tick();
             match self.song.as_ref() {
@@ -1927,7 +1958,7 @@ impl Mds {
         } else {
             return;
         };
-        let (mut ml, mut mr, mut sl, mut sr) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let (mut ml, mut mr, mut sl, mut sr) = (ext[0], ext[1], ext[0], ext[1]);
         let mut edge = false;
         if self.frame_len > 0.0 {
             self.frame_acc += 1.0;

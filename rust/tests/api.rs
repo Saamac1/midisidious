@@ -180,15 +180,10 @@ fn settings_errors_tell_the_line() {
         )
     };
     let e = load("[1]\nwave = saw\ncutoff = 5\n").unwrap_err();
-    assert_eq!(
-        e,
-        "a.mid.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0"
-    );
+    assert_eq!(e, "a.mid.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0");
     let e = load("[song]\nbank = ei\n").unwrap_err();
     assert!(
-        e.starts_with(
-            "a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, scifi)"
-        ),
+        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, scifi)"),
         "{e}"
     );
     let e = load("[17]\n").unwrap_err();
@@ -422,4 +417,62 @@ fn strings_share_their_lines() {
         peak = peak.max(l.abs());
     }
     assert!(peak > 0.05 && peak < 3.0, "{peak}");
+}
+
+#[test]
+fn a_muted_track_keeps_the_songs_length() {
+    let load = |mute: Vec<(usize, u8)>| {
+        let opt = SongOptions {
+            mute,
+            ..Default::default()
+        };
+        load_song("a.mid", &one_note(), None, &Banks::builtin(), &opt).unwrap()
+    };
+    assert_eq!(
+        load(vec![(0, 1), (1, 0)]).events.len(),
+        2,
+        "muu raita tai kanava"
+    );
+    let s = load(vec![(0, 0)]);
+    assert!(s.events.is_empty());
+    assert_eq!(s.length_ms, 500);
+}
+
+/// Ulkoinen ääni soi kappaleessa, pitää sen käynnissä ja hiljenee sen mukana.
+#[test]
+fn an_outside_voice_goes_with_the_song() {
+    let mut m = Mds::new(44100, 21);
+    m.play(Some(Arc::new(test_song())));
+    m.hold(true);
+    run(&mut m, 44100);
+    assert!(m.playing(), "pidetty");
+    assert_eq!(m.position(), 44100);
+    let one = |m: &mut Mds| {
+        let (mut l, mut r) = (0.0, 0.0);
+        m.sample_with(&mut l, &mut r, [1.0, 0.5]);
+        (l, r)
+    };
+    assert_eq!(one(&mut m), (1.0, 0.5));
+    m.stop(1.0);
+    run(&mut m, 22050);
+    let (l, _) = one(&mut m);
+    assert!((l - 0.5).abs() < 0.01, "{l}");
+    m.play(Some(Arc::new(test_song())));
+    m.hold(true);
+    run(&mut m, 44100);
+    m.hold(false);
+    run(&mut m, 10);
+    assert!(!m.playing());
+}
+
+#[test]
+fn a_loop_goes_on_over_silence_at_its_end() {
+    let mut song = test_song();
+    song.length_ms = 2000;
+    let mut m = Mds::new(44100, 21);
+    m.play(Some(Arc::new(song)));
+    m.set_loop(Some(0));
+    run(&mut m, 44100 * 2 + 4410);
+    assert!(m.playing());
+    assert_eq!(m.position_ms(), 100);
 }

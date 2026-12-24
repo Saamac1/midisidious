@@ -872,6 +872,9 @@ pub struct SongOptions {
     pub sections: Vec<(String, usize, Vec<(String, String)>)>,
     /// Tiedosto, jossa `sections` on kirjoitettu (virheisiin); oletus on asetustiedoston nimi.
     pub sections_file: Option<String>,
+    /// Vaiennettavat (raita, kanava) -parit, 0-pohjaiset: esimerkiksi laulun melodia, jonka joku
+    /// muu laulaa. Kappaleen pituus, ohjaimet ja soitinvaihdot säilyvät.
+    pub mute: Vec<(usize, u8)>,
 }
 
 impl SongOptions {
@@ -941,7 +944,14 @@ pub fn load_song(
     banks: &Banks,
     options: &SongOptions,
 ) -> Result<Song, String> {
-    let (div, events) = smf::parse_midi(mid, name)?;
+    let (div, mut events) = smf::parse_midi(mid, name)?;
+    for (_, track, _, e) in &mut events {
+        if let Raw::Midi(kind @ (0x80 | 0x90), ch, ..) = e {
+            if options.mute.contains(&(*track, *ch)) {
+                *kind = 0xA0; // ei soi, mutta pitää kappaleen mitan
+            }
+        }
+    }
     let timed = smf::ticks_to_ms(div, &events)?;
     let mut programs: BTreeMap<u8, u8> = BTreeMap::new();
     for (_, e) in &timed {
@@ -1057,7 +1067,7 @@ pub fn load_song(
         }
     }
     out.sort_by_key(|e| (e.0, e.1));
-    if !out.iter().any(|e| e.2 == ev::ON) {
+    if options.mute.is_empty() && !out.iter().any(|e| e.2 == ev::ON) {
         return Err(format!("{name}: kappaleessa ei ole yhtään nuottia"));
     }
     let length = timed
