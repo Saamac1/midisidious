@@ -157,7 +157,12 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
 
 MIDIn pankinvalintaa (CC 0/32) ei käytetä (äänipankki valitaan asetuksissa, ks. alla): GM-numeron variaatio soi GM-soittimena,
 ja sen voi korjata osiolla `[program P]`. Kanava 10 on rummut; sen soitin valitsee
-setin (49 = orkesterisetti, muut = vakiosetti).
+setin GS:n numeroin (33 = jazz, 41 = brush, 49 = orkesterisetti, muut = vakiosetti); `[10] kit = pop` valitsee popsetin.
+
+Setit **jazz**, **brush** ja **pop** (taulukko `KIT_PART`): jazzissa pieni viritetty bassorumpu, korkea virveli ja ride,
+jossa kuuluu kapulan piste ja soiva metalli. Brush on sama setti vispilöillä: 38 napautus, 39 läimäys, 40 pyöräytys.
+Popissa bassorumpu on tiukka ja virveli syvä. Suljettu tai jalalla lyöty hi-hat (42, 44) katkaisee avoimen (46), ja mukana ovat
+lyömäsoittimet (tamburiini, lehmänkello, bongot, congat, timbalet, agogo, shakerit, klaavit, puupalikat, triangeli).
 
 ### Äänipankit
 
@@ -318,7 +323,7 @@ kit = orchestra
 | `glide` | s (0–5): uusi nuotti liukuu kanavan edellisestä nuotista |
 | `ring_mix` | 0–1: rengasmodulaation osuus; 1 = SID (perussävel katoaa), pienempi säilyttää perussävelen (kellot) |
 | `tremolo`, `tremolo_rate` | voimakkuuden vaihtelu 0–1 ja nopeus (Hz) |
-| `kit` | rumpukanavalla `standard` tai `orchestra` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
+| `kit` | rumpukanavalla `standard`, `orchestra`, `jazz`, `brush` tai `pop` (oletus soittimen mukaan; muilla kanavilla ei vaikutusta) |
 | `reverb` | 0–1: kanavan lähetys master-kaikuun; kerrotaan CC 91 / 127:llä (oletus 127). Oletus 0,5, bassot 0,2, yhtyeet 0,65, padit 0,75, rummut 0,25 |
 | `reverb` (`[song]`) | 0–1: master-kaiun määrä (0 = pois). 0,3 ≈ -11 dB kuivan alapuolella: luonnollinen sali |
 | `room`, `damping` (`[song]`) | 0–1: tilan koko (oletus 0,7) ja diskantin vaimeneminen hännässä (oletus 0,5) |

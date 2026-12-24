@@ -113,7 +113,7 @@ const MATERIALS: [&str; 8] = [
 ];
 const MOD_SHAPES: [&str; 2] = ["sine", "random"];
 const FILTERS: [&str; 4] = ["none", "low", "high", "band"];
-const KITS: [&str; 2] = ["standard", "orchestra"];
+const KITS: [&str; 5] = ["standard", "orchestra", "jazz", "brush", "pop"];
 
 const FLOAT_KEYS: &[(&str, f64, f64)] = &[
     ("attack", 0.0, 10.0),

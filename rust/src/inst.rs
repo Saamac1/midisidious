@@ -40,6 +40,9 @@ pub mod filter {
 pub mod kit {
     pub const STANDARD: u8 = 0;
     pub const ORCHESTRA: u8 = 1;
+    pub const JAZZ: u8 = 2;
+    pub const BRUSH: u8 = 3;
+    pub const POP: u8 = 4;
 }
 
 /// Tapahtuman laji (MEV_*).

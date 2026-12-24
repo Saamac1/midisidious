@@ -230,6 +230,10 @@ class Mid2cTest(unittest.TestCase):
                           "[program 49]\nwave = saw\n")                # ei koske rumpukanavaa
         self.assertEqual(sw["insts"][9]["kit"], "standard")
         self.assertEqual([(p["wave"], p["kit"]) for p in sw["prog"]], [("drums", "orchestra")])
+        for prog, kit in ((32, "jazz"), (40, "brush"), (48, "orchestra"), (25, "standard"), (None, "standard")):
+            self.assertEqual(mid2c.default_instrument(prog, 9)["kit"], kit)
+        pop = self.convert(midi([[(0, b"\x99\x24\x64"), (10, b"\x89\x24\x00")]]), "[10]\nkit = pop\n")
+        self.assertIn("MUS_KIT_POP, ", mid2c.c_inst(pop["insts"][9]))
 
     def test_gm_bank(self):
         for p in range(128):                                         # jokainen soitin kelpaa C-dataksi
@@ -475,7 +479,7 @@ class Mid2cTest(unittest.TestCase):
                          ("[program 0]\nvolume = 1\n", r"tuntematon osio \[program 0\]"),
                          ("[program 129]\nvolume = 1\n", r"tuntematon osio \[program 129\]"),
                          ("[17 program 3]\nvolume = 1\n", r"tuntematon osio \[17 program 3\]"),
-                         ("[10]\nkit = jazz\n", r"tuntematon kit = jazz"),
+                         ("[10]\nkit = juusto\n", r"tuntematon kit = juusto"),
                          ("[2]\ntremolo = 2\n", r"tremolo = 2 ei ole välillä"),
                          ("[2]\nring_mix = -1\n", r"ring_mix = -1 ei ole välillä"),
                          ("[song]\nreverb = 2\n", r"reverb = 2 ei ole välillä"),

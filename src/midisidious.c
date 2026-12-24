@@ -937,6 +937,200 @@ static int orchestra(Mds *m, int ch, int note, float vel)
     }
 }
 
+/* ---- rumpusetit jazz, brush ja pop: yksi rivi = yksi rummun osa --------------------------------- */
+enum { KJ = 1, KB = 2, KP = 4 };                             /* mihin setteihin rivi kuuluu */
+typedef struct {
+    uint8_t kits, note, wave, ftype;
+    float att, dur, vol, hard;                               /* hard: osuus, joka riippuu lyönnin voimasta */
+    float f0, f1, fdur, q, bright;                           /* kohinalla f0 = suodatin, bright: kova lyönti avaa */
+} KitPart;
+static const KitPart KIT_PART[] = {
+/*KIT*/
+    { KJ | KB, 36, W_SINE, F_NONE, .002f, .6f, .992f, 0, 105, 62, .07f, 0, 0 },   /* jazzbasso: pieni ja viritetty, soi, huopanuija */
+    { KJ | KB, 36, W_SINE, F_NONE, .002f, .22f, .352f, .5f, 190, 125, .05f, 0, 0 },
+    { KJ | KB, 36, W_NOISE, F_LOW, .002f, .035f, .72f, .6f, 650, 0, 0, .7f, .8f },
+    { KP, 36, W_SINE, F_NONE, .002f, .34f, 1.176f, 0, 150, 50, .07f, 0, 0 },   /* popbasso: tiukka, vaimennettu, naksahdus */
+    { KP, 36, W_TRI, F_NONE, .002f, .05f, .616f, .4f, 420, 90, .02f, 0, 0 },
+    { KP, 36, W_NOISE, F_BAND, .002f, .018f, 1.008f, .7f, 3600, 0, 0, 1, .4f },
+    { KJ, 38, W_SINE, F_NONE, .002f, .24f, .34f, 0, 228, 205, .03f, 0, 0 },   /* jazzvirveli: korkea vire, matto sihisee */
+    { KJ, 38, W_SINE, F_NONE, .002f, .15f, .2f, .5f, 392, 372, .03f, 0, 0 },
+    { KJ, 38, W_NOISE, F_BAND, .002f, .26f, .55f, .3f, 4200, 0, 0, .8f, .5f },
+    { KJ, 38, W_NOISE, F_HIGH, .002f, .17f, .24f, .5f, 7000, 0, 0, .7f, 0 },
+    { KP, 38, W_SINE, F_NONE, .002f, .22f, .55f, 0, 205, 172, .04f, 0, 0 },   /* popvirveli: syvä runko, terävä isku, lyhyt huone */
+    { KP, 38, W_SINE, F_NONE, .002f, .12f, .25f, .5f, 335, 310, .03f, 0, 0 },
+    { KP, 38, W_NOISE, F_HIGH, .002f, .24f, .42f, .2f, 2200, 0, 0, .7f, .4f },
+    { KP, 38, W_NOISE, F_BAND, .012f, .42f, .32f, 0, 1700, 0, 0, .7f, 0 },
+    { KP, 38, W_NOISE, F_BAND, .002f, .02f, .7f, .7f, 3200, 0, 0, .9f, 0 },
+    { KJ, 40, W_SINE, F_NONE, .002f, .2f, .27f, 0, 250, 225, .03f, 0, 0 },   /* kanttilyönti: kehä soi */
+    { KJ, 40, W_SINE, F_NONE, .002f, .13f, .306f, .4f, 520, 500, .02f, 0, 0 },
+    { KJ, 40, W_SINE, F_NONE, .002f, .05f, .18f, .6f, 1480, 1440, .01f, 0, 0 },
+    { KJ, 40, W_NOISE, F_BAND, .002f, .28f, .54f, 0, 4600, 0, 0, .8f, .5f },
+    { KP, 40, W_SINE, F_NONE, .002f, .18f, .45f, 0, 235, 205, .03f, 0, 0 },   /* kanttilyönti */
+    { KP, 40, W_SINE, F_NONE, .002f, .12f, .35f, .4f, 560, 530, .02f, 0, 0 },
+    { KP, 40, W_NOISE, F_HIGH, .002f, .22f, .5f, 0, 2800, 0, 0, .7f, .4f },
+    { KP, 40, W_NOISE, F_BAND, .012f, .4f, .3f, 0, 1900, 0, 0, .7f, 0 },
+    { KB, 38, W_NOISE, F_BAND, .005f, .13f, .8f, .3f, 2600, 0, 0, .6f, .7f },   /* vispilän napautus: pehmeä aluke, vähän runkoa */
+    { KB, 38, W_NOISE, F_HIGH, .004f, .09f, .22f, .5f, 6500, 0, 0, .7f, 0 },
+    { KB, 38, W_SINE, F_NONE, .002f, .12f, .13f, .6f, 225, 205, .03f, 0, 0 },
+    { KB, 39, W_NOISE, F_BAND, .003f, .2f, .95f, .2f, 2300, 0, 0, .6f, .7f },   /* vispilän läimäys */
+    { KB, 39, W_NOISE, F_HIGH, .002f, .15f, .35f, .4f, 6000, 0, 0, .7f, 0 },
+    { KB, 39, W_SINE, F_NONE, .002f, .18f, .24f, .5f, 222, 200, .03f, 0, 0 },
+    { KB, 40, W_NOISE, F_BAND, .13f, .7f, .275f, 0, 2900, 0, 0, .6f, .4f },   /* vispilän pyöräytys: kohina nousee ja laskee */
+    { KB, 40, W_NOISE, F_HIGH, .17f, .55f, .066f, 0, 6500, 0, 0, .7f, 0 },
+    { KJ | KB | KP, 37, W_SINE, F_NONE, .002f, .05f, .32f, .3f, 1720, 1680, .01f, 0, 0 },   /* kehälyönti: puu */
+    { KJ | KB | KP, 37, W_SINE, F_NONE, .002f, .08f, .28f, 0, 840, 820, .01f, 0, 0 },
+    { KJ | KB | KP, 37, W_NOISE, F_BAND, .002f, .03f, .48f, .5f, 2600, 0, 0, 1.2f, 0 },
+    { KJ | KP, 39, W_NOISE, F_BAND, .002f, .2f, .95f, 0, 1250, 0, 0, 1.3f, 0 },   /* taputus: kaksi kämmenparia */
+    { KJ | KP, 39, W_NOISE, F_BAND, .014f, .16f, .8f, 0, 1900, 0, 0, 1.4f, 0 },
+    { KJ | KP, 39, W_NOISE, F_HIGH, .002f, .05f, .2f, 0, 3500, 0, 0, .7f, 0 },
+    { KJ | KB, 42, W_NOISE, F_HIGH, .002f, .07f, .34f, .2f, 7600, 0, 0, .7f, .3f },   /* hi-hat kiinni */
+    { KJ | KB, 42, W_NOISE, F_BAND, .002f, .05f, .5f, .4f, 5200, 0, 0, 3, 0 },
+    { KP, 42, W_NOISE, F_HIGH, .002f, .06f, .42f, .2f, 8200, 0, 0, .7f, .3f },
+    { KP, 42, W_NOISE, F_BAND, .002f, .045f, .6f, .4f, 6300, 0, 0, 4, 0 },
+    { KJ | KB | KP, 44, W_NOISE, F_BAND, .002f, .075f, .8f, 0, 3900, 0, 0, 1.6f, 0 },   /* hi-hat jalalla: tsik */
+    { KJ | KB | KP, 44, W_NOISE, F_HIGH, .002f, .055f, .28f, 0, 7800, 0, 0, .7f, 0 },
+    { KJ | KB | KP, 46, W_NOISE, F_HIGH, .002f, .75f, .3f, 0, 7200, 0, 0, .7f, .3f },   /* hi-hat auki: kiinni lyönti tai jalka katkaisee */
+    { KJ | KB | KP, 46, W_NOISE, F_BAND, .002f, .6f, .4f, 0, 5200, 0, 0, 4, 0 },
+    { KJ | KB | KP, 46, W_NOISE, F_BAND, .002f, .45f, .35f, 0, 8300, 0, 0, 5, 0 },
+    { KJ | KP, 51, W_SINE, F_NONE, .002f, 1.1f, .062f, .3f, 2470, 0, 0, 0, 0 },   /* ride: kapulan piste, metallin osasävelet, hiljainen matto */
+    { KJ | KP, 51, W_SINE, F_NONE, .002f, .8f, .069f, .4f, 3610, 0, 0, 0, 0 },
+    { KJ | KP, 51, W_SINE, F_NONE, .002f, .5f, .062f, .5f, 5230, 0, 0, 0, 0 },
+    { KJ | KP, 51, W_NOISE, F_HIGH, .002f, .045f, .5f, .5f, 6000, 0, 0, .7f, .4f },
+    { KJ | KP, 51, W_NOISE, F_HIGH, .002f, 1.5f, .144f, 0, 6800, 0, 0, .7f, .4f },
+    { KJ | KP, 51, W_NOISE, F_BAND, .002f, 2, .2f, .3f, 4100, 0, 0, 4, 0 },
+    { KB, 51, W_SINE, F_NONE, .002f, .7f, .033f, .3f, 2470, 0, 0, 0, 0 },   /* ride vispilällä: matto edellä */
+    { KB, 51, W_NOISE, F_BAND, .004f, .07f, .65f, .4f, 4800, 0, 0, .7f, 0 },
+    { KB, 51, W_NOISE, F_HIGH, .002f, 1.2f, .169f, 0, 6200, 0, 0, .7f, .4f },
+    { KB, 51, W_NOISE, F_BAND, .002f, 1.6f, .169f, 0, 3900, 0, 0, 4, 0 },
+    { KJ, 59, W_SINE, F_NONE, .002f, 1.4f, .072f, .3f, 2090, 0, 0, 0, 0 },   /* toinen ride: tummempi, niitit */
+    { KJ, 59, W_SINE, F_NONE, .002f, .9f, .066f, .4f, 3170, 0, 0, 0, 0 },
+    { KJ, 59, W_NOISE, F_HIGH, .002f, .04f, .42f, .5f, 5200, 0, 0, .7f, 0 },
+    { KJ, 59, W_NOISE, F_HIGH, .002f, 2.8f, .18f, 0, 7600, 0, 0, .7f, 0 },
+    { KJ, 59, W_NOISE, F_BAND, .002f, 2.2f, .24f, 0, 3500, 0, 0, 4, 0 },
+    { KJ | KB | KP, 53, W_SINE, F_NONE, .002f, 1.6f, .094f, 0, 1180, 0, 0, 0, 0 },   /* riden kupu */
+    { KJ | KB | KP, 53, W_SINE, F_NONE, .002f, 1.2f, .083f, .2f, 1985, 0, 0, 0, 0 },
+    { KJ | KB | KP, 53, W_SINE, F_NONE, .002f, .9f, .055f, .3f, 3140, 0, 0, 0, 0 },
+    { KJ | KB | KP, 53, W_NOISE, F_HIGH, .002f, 1, .05f, 0, 6500, 0, 0, .7f, 0 },
+    { KJ | KB, 49, W_NOISE, F_HIGH, .002f, 2.4f, .3f, 0, 4300, 0, 0, .7f, .4f },   /* symbaali: ohut, tumma */
+    { KJ | KB, 49, W_NOISE, F_BAND, .002f, 2, .42f, 0, 2700, 0, 0, 3, 0 },
+    { KJ | KB, 49, W_NOISE, F_BAND, .002f, 1.4f, .38f, 0, 4900, 0, 0, 4, 0 },
+    { KJ | KB, 49, W_NOISE, F_BAND, .002f, .12f, .4f, .6f, 1800, 0, 0, .8f, 0 },
+    { KP, 49, W_NOISE, F_HIGH, .002f, 2.6f, .36f, 0, 5200, 0, 0, .7f, .4f },   /* symbaali: kirkas */
+    { KP, 49, W_NOISE, F_BAND, .002f, 2.1f, .36f, 0, 3600, 0, 0, 3, 0 },
+    { KP, 49, W_NOISE, F_BAND, .002f, 1.5f, .4f, 0, 6400, 0, 0, 4, 0 },
+    { KP, 49, W_NOISE, F_BAND, .002f, .1f, .45f, .5f, 2500, 0, 0, .8f, 0 },
+    { KJ | KB | KP, 52, W_NOISE, F_HIGH, .002f, 1.5f, .256f, 0, 3600, 0, 0, .7f, .4f },   /* china: räikeä */
+    { KJ | KB | KP, 52, W_NOISE, F_BAND, .002f, 1.1f, .56f, 0, 2300, 0, 0, 2.5f, 0 },
+    { KJ | KB | KP, 52, W_NOISE, F_BAND, .002f, .8f, .4f, 0, 4400, 0, 0, 3, 0 },
+    { KJ | KB | KP, 55, W_NOISE, F_HIGH, .002f, .7f, .34f, 0, 6200, 0, 0, .7f, .3f },   /* splash */
+    { KJ | KB | KP, 55, W_NOISE, F_BAND, .002f, .55f, .5f, 0, 5100, 0, 0, 3, 0 },
+    { KJ | KB, 41, W_SINE, F_NONE, .002f, .55f, .62f, 0, 108, 86, .1f, 0, 0 },   /* jazztomi: avoin, korkea vire */
+    { KJ | KB, 41, W_SINE, F_NONE, .002f, .25f, .2f, .5f, 172, 150, .08f, 0, 0 },
+    { KJ | KB, 41, W_NOISE, F_BAND, .002f, .03f, .45f, .6f, 1700, 0, 0, .8f, 0 },
+    { KP, 41, W_SINE, F_NONE, .002f, .5f, .85f, 0, 96, 60, .14f, 0, 0 },   /* poptomi: painuva sävel */
+    { KP, 41, W_TRI, F_NONE, .002f, .18f, .25f, .4f, 165, 115, .08f, 0, 0 },
+    { KP, 41, W_NOISE, F_BAND, .002f, .03f, .7f, .6f, 2400, 0, 0, .8f, 0 },
+    { KJ | KB | KP, 54, W_NOISE, F_BAND, .002f, .22f, .7f, 0, 7600, 0, 0, 4, 0 },   /* tamburiini */
+    { KJ | KB | KP, 54, W_NOISE, F_HIGH, .002f, .16f, .28f, 0, 9000, 0, 0, .7f, 0 },
+    { KJ | KB | KP, 54, W_NOISE, F_BAND, .002f, .05f, .4f, .5f, 5200, 0, 0, 3, 0 },
+    { KJ | KB | KP, 56, W_SINE, F_NONE, .002f, .32f, .15f, 0, 587, 0, 0, 0, 0 },   /* lehmänkello */
+    { KJ | KB | KP, 56, W_SINE, F_NONE, .002f, .28f, .15f, 0, 845, 0, 0, 0, 0 },
+    { KJ | KB | KP, 56, W_NOISE, F_BAND, .002f, .03f, .3f, .4f, 2600, 0, 0, 1.5f, 0 },
+    { KJ | KB | KP, 60, W_SINE, F_NONE, .002f, .16f, .45f, 0, 430, 395, .03f, 0, 0 },   /* bongot */
+    { KJ | KB | KP, 60, W_SINE, F_NONE, .002f, .08f, .15f, .4f, 830, 790, .02f, 0, 0 },
+    { KJ | KB | KP, 60, W_NOISE, F_BAND, .002f, .02f, .3f, .5f, 2600, 0, 0, 1, 0 },
+    { KJ | KB | KP, 62, W_SINE, F_NONE, .002f, .07f, .5f, 0, 330, 310, .02f, 0, 0 },   /* conga, vaimennettu */
+    { KJ | KB | KP, 62, W_NOISE, F_BAND, .002f, .04f, .6f, .4f, 1700, 0, 0, 1, 0 },
+    { KJ | KB | KP, 63, W_SINE, F_NONE, .002f, .34f, .51f, 0, 262, 242, .04f, 0, 0 },   /* congat, avoin */
+    { KJ | KB | KP, 63, W_SINE, F_NONE, .002f, .14f, .136f, .4f, 480, 460, .03f, 0, 0 },
+    { KJ | KB | KP, 63, W_NOISE, F_BAND, .002f, .025f, .297f, .5f, 1500, 0, 0, 1, 0 },
+    { KJ | KB | KP, 65, W_SINE, F_NONE, .002f, .3f, .315f, 0, 340, 318, .03f, 0, 0 },   /* timbalet */
+    { KJ | KB | KP, 65, W_SINE, F_NONE, .002f, .25f, .154f, 0, 790, 770, .03f, 0, 0 },
+    { KJ | KB | KP, 65, W_NOISE, F_HIGH, .002f, .05f, .175f, .4f, 3500, 0, 0, .7f, 0 },
+    { KJ | KB | KP, 67, W_SINE, F_NONE, .002f, .4f, .165f, 0, 900, 0, 0, 0, 0 },   /* agogo */
+    { KJ | KB | KP, 67, W_SINE, F_NONE, .002f, .3f, .11f, 0, 1385, 0, 0, 0, 0 },
+    { KJ | KB | KP, 69, W_NOISE, F_HIGH, .012f, .07f, .4f, 0, 6500, 0, 0, .7f, 0 },   /* cabasa */
+    { KJ | KB | KP, 70, W_NOISE, F_BAND, .008f, .055f, .8f, 0, 6200, 0, 0, 1.5f, 0 },   /* marakassi */
+    { KJ | KB | KP, 82, W_NOISE, F_BAND, .018f, .09f, .7f, 0, 7200, 0, 0, 1.3f, 0 },   /* shaker */
+    { KJ | KB | KP, 75, W_SINE, F_NONE, .002f, .09f, .325f, 0, 2480, 0, 0, 0, 0 },   /* klaavit */
+    { KJ | KB | KP, 75, W_SINE, F_NONE, .002f, .05f, .078f, .4f, 4900, 0, 0, 0, 0 },
+    { KJ | KB | KP, 76, W_SINE, F_NONE, .002f, .09f, .35f, 0, 1080, 1050, .01f, 0, 0 },   /* puupalikat */
+    { KJ | KB | KP, 76, W_SINE, F_NONE, .002f, .05f, .14f, 0, 1890, 1850, .01f, 0, 0 },
+    { KJ | KB | KP, 76, W_NOISE, F_BAND, .002f, .012f, .21f, 0, 3000, 0, 0, 1, 0 },
+    { KJ | KB | KP, 80, W_SINE, F_NONE, .002f, .14f, .13f, 0, 4180, 0, 0, 0, 0 },   /* triangeli, vaimennettu */
+    { KJ | KB | KP, 80, W_SINE, F_NONE, .002f, .1f, .1f, 0, 6720, 0, 0, 0, 0 },
+    { KJ | KB | KP, 81, W_SINE, F_NONE, .002f, 1.8f, .078f, 0, 4180, 0, 0, 0, 0 },   /* triangeli */
+    { KJ | KB | KP, 81, W_SINE, F_NONE, .002f, 1.5f, .06f, 0, 6720, 0, 0, 0, 0 },
+    { KJ | KB | KP, 81, W_SINE, F_NONE, .002f, .9f, .036f, 0, 9350, 0, 0, 0, 0 },
+/*KIT*/
+};
+
+/* nuotti -> taulukon rumpu, vire ja paikka (samanlaiset rummut jakavat rivit) */
+static int kit_note(int note, float *tune, float *pan)
+{
+    *tune = 1.0f;
+    *pan = 0.0f;
+    switch (note) {
+    case 25: return 38;
+    case 35: *tune = .92f; return 36;
+    case 42: case 44: case 46: *pan = -.3f; return note;
+    case 41: case 43: case 45: case 47: case 48: case 50:
+        *tune = 1.0f + .11f * (float)(note - 41);
+        *pan = .4f - .08f * (float)(note - 41);
+        return 41;
+    case 49: case 55: *pan = -.35f; return note;
+    case 57: *tune = .88f; *pan = .35f; return 49;
+    case 52: *pan = .35f; return note;
+    case 51: case 53: case 59: *pan = .4f; return note;
+    case 54: case 69: case 70: case 82: *pan = .25f; return note;
+    case 56: *pan = .15f; return note;
+    case 60: *pan = -.2f; return note;
+    case 61: *tune = .72f; *pan = -.2f; return 60;
+    case 62: case 63: *pan = -.25f; return note;
+    case 64: *tune = .78f; *pan = -.25f; return 63;
+    case 65: *pan = .2f; return note;
+    case 66: *tune = .74f; *pan = .2f; return 65;
+    case 68: *tune = .75f; return 67;
+    case 77: *tune = .78f; return 76;
+    default: return note;
+    }
+}
+
+/* 1 = soitettu, 0 = setissä ei ole tätä rumpua: vakiosetin ääni */
+static int kit_drum(Mds *m, int ch, int note, float vel, int bit)
+{
+    float tune, pan;
+    int base = kit_note(note, &tune, &pan), hit = 0;
+    if (bit == KP && note == 59) base = 51;
+    if (bit == KB && note == 59) { base = 51; tune = .88f; }
+    if (note == 42 || note == 44)                            /* avoin hi-hat sulkeutuu */
+        for (int i = 0; i < MDS_VOICES; i++) {
+            MdsVoice *v = &m->v[i];
+            if (!v->active || !v->perc || v->ch != ch || v->note != 46) continue;
+            v->peak = v->p0 = perc_level(v, (float)v->n / (float)m->rate);
+            v->attack = .002f; v->decay = .04f; v->n = 0;
+            v->len = (uint32_t)(.042f * (float)m->rate + .5f);
+        }
+    m->dpan = pan;
+    for (unsigned k = 0; k < sizeof KIT_PART / sizeof KIT_PART[0]; k++) {
+        const KitPart *p = &KIT_PART[k];
+        if (p->note != base || !(p->kits & bit)) continue;
+        float vol = p->vol * vel * (1.0f - p->hard + p->hard * m->dvel), f = p->f0 * tune;
+        MdsVoice *v;
+        hit = 1;
+        if (p->wave == W_NOISE) {
+            v = drum_voice(m, ch, W_NOISE, 0, 0, 0, p->dur, vol);
+            v->filtered = 1;
+            biquad_set(&v->flt, p->ftype, f * (1.0f + p->bright * (m->dvel - .7f)), p->q, m->rate);
+        } else {
+            v = drum_voice(m, ch, p->wave, f, p->f1 * tune, p->fdur, p->dur, vol);
+        }
+        v->attack = p->att;
+        v->len = (uint32_t)((p->att + p->dur) * (float)m->rate + .5f);
+    }
+    return hit;
+}
+
 /* Kannettavan kaiuttimet eivät toista 50 Hz:ä: bassorummussa on myös napsahdus ja kolmio. */
 static void drum(Mds *m, int ch, int note, float vel, int kit)
 {
@@ -945,6 +1139,10 @@ static void drum(Mds *m, int ch, int note, float vel, int kit)
     m->dnote = (uint8_t)note;
     m->dcomp = 0;
     m->dpan = 0.0f;
+    if (kit >= MUS_KIT_JAZZ && kit <= MUS_KIT_POP) {
+        if (kit_drum(m, ch, note, vel, 1 << (kit - MUS_KIT_JAZZ))) return;
+        m->dpan = 0.0f;
+    }
     if (kit == MUS_KIT_ORCHESTRA) {
         if (orchestra(m, ch, note, vel)) return;
         if (note == 27 || note == 28) note = 42;            /* orkesterisetin hi-hatit ja ride */
