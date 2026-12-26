@@ -1379,6 +1379,14 @@ static void test_modal(void)
     }
     CHECK(lo > .04 && hi < .15 && hi < 2 * lo);          /* taso 0,1 */
     CHECK(mds_voices(&mds) == 0);
+    in.hardness = .1f;                                       /* pehmeä nuija: korkeat sävelet eivät pamahda */
+    for (int k = 0; k < MUS_MATERIALS; k++)
+        for (in.transpose = -24; in.transpose <= 36; in.transpose += 4) {
+            in.material = (uint8_t)k;
+            play_note(&in, 100, 900);
+            CHECK(win_peak(abuf, 0, 44100) < .2);
+        }
+    in.transpose = 0; in.hardness = .7f;
     in.material = MUS_MAT_WOOD;                              /* vire: A4 = 440 Hz */
     play_note(&in, 100, 900);
     CHECK(goertzel(abuf, 0, 22050, 440) > 10 * goertzel(abuf, 0, 22050, 466.16));
