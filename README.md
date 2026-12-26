@@ -347,7 +347,7 @@ kit = orchestra
 | `frame` | 0/1: kanava tai soitin ruututilassa (oletus 1); `frame = 0` pitää esim. jouset tasaisina |
 | `fm_index` | 0–20: FM:n modulaatioindeksi; mitä suurempi, sitä kirkkaampi (0 = ei FM:ää, oletus). Toimii kaikilla aalloilla paitsi kohinalla |
 | `fm_ratio` | 0,0625–32: modulaattorin taajuus × sävel (oletus 1). Kokonaisluku harmoninen (basso, vaski, urut), muu epäharmoninen (kellot: 1,41, 3,5) |
-| `fm_hz` | 0–8000 Hz: modulaattorin kiinteä taajuus, ohittaa `fm_ratio`n (0 = pois, oletus). Sointi muuttuu sävelen mukana: 1–15 huojunta, 20–80 murina, 100–500 epävireinen metalli, yli 1000 ja lyhyt `fm_env` = sama naksahdus koko asteikolla. Kokeilu, vain C-versiossa |
+| `fm_hz` | 0–8000 Hz: modulaattorin kiinteä taajuus, ohittaa `fm_ratio`n (0 = pois, oletus). Sointi muuttuu sävelen mukana: 1–15 huojunta, 20–80 murina, 100–500 epävireinen metalli, yli 1000 ja lyhyt `fm_env` = sama naksahdus koko asteikolla. |
 | `fm_env`, `fm_decay` | -20–20 lisäindeksiä nuotin alussa, laskee ajassa 0–10 s (-60 dB, oletus 0,5). Positiivinen = kirkas isku (piano, basso), negatiivinen = indeksi nousee (vaski) |
 | `fm_vel` | 0–10: lisäindeksiä täydellä voimakkuudella (kova lyönti kirkkaampi) |
 | `fm_feedback` | 0–1: modulaattori moduloi itseään (sini -> saha, karheampi) |

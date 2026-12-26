@@ -962,7 +962,7 @@ static void test_fm(void)
         play_fm(&in, n, 127, 0, fbuf);
         double d = 0;
         for (int i = 0; i < 2 * 4410; i++) d = fmax(d, fabs(abuf[i] - fbuf[i]));
-                CHECK(n == 69 ? d == 0 : d > .05);
+        CHECK(n == 69 ? d == 0 : d > .05);
         CHECK(all_finite(fbuf, 44100));
     }
     /* Carsonin raja lasketaan kiinteästä taajuudesta: C8 + 180 Hz mahtuu, C8 + 8 kHz indeksillä 20 rajataan */

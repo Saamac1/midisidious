@@ -665,6 +665,7 @@ fn tail_defaults(m: &mut Map) {
         ("body", 0.0),
         ("stiff", 0.0),
         ("octave", 0.0),
+        ("fm_hz", 0.0),
     ] {
         m.insert(k, V::N(v));
     }

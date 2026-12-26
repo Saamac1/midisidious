@@ -180,6 +180,7 @@ const FLOAT_KEYS: &[(&str, f64, f64)] = &[
     ("body", 0.0, 1.0),
     ("stiff", 0.0, 1.0),
     ("octave", 0.0, 1.0),
+    ("fm_hz", 0.0, 8000.0),
     // INT_KEYS
     ("transpose", -48.0, 48.0),
     ("unison", 1.0, 7.0),
@@ -872,6 +873,7 @@ pub(crate) fn c_inst(i: &Map) -> Instrument {
         body: q(n("body"), 3),
         stiff: q(n("stiff"), 3),
         octave: q(n("octave"), 3),
+        fm_hz: q(n("fm_hz"), 2),
     }
 }
 

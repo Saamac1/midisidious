@@ -104,6 +104,7 @@ pub(crate) struct Voice {
     pfm: f32,
     fm_y1: f32,
     fm_y2: f32,
+    fm_hz: f32,
     fm_ratio: f32,
     fm_base: f32,
     fm_envi: f32,
@@ -855,7 +856,12 @@ fn voice_sample(
             let y = sin2pi(v.pfm + v.fm_fb * (v.fm_y1 + v.fm_y2) * (0.5 / (2.0 * PI)));
             v.fm_y2 = v.fm_y1;
             v.fm_y1 = y;
-            v.pfm = advance(v.pfm, f * v.fm_ratio * inv_rate);
+            let fm = if v.fm_hz > 0.0 {
+                v.fm_hz
+            } else {
+                f * v.fm_ratio
+            };
+            v.pfm = advance(v.pfm, fm * inv_rate);
             off = v.fm_i * y * (1.0 / (2.0 * PI));
         }
         let (mut ph, mut pm) = (v.ph, v.pm);
@@ -1741,11 +1747,17 @@ impl Mds {
                 } else {
                     1.0
                 };
+                v.fm_hz = inn.fm_hz;
                 v.fm_base = inn.fm_index + inn.fm_vel * vel;
                 v.fm_envi = inn.fm_env;
                 v.fm_dec = inn.fm_decay;
                 v.fm_fb = 1.5 * inn.fm_feedback;
-                let lim = (0.45 * rate as f32 - v.fbase) / (v.fm_ratio * v.fbase) - 1.0;
+                let fm = if v.fm_hz > 0.0 {
+                    v.fm_hz
+                } else {
+                    v.fm_ratio * v.fbase
+                };
+                let lim = (0.45 * rate as f32 - v.fbase) / fm - 1.0;
                 v.fm_imax = if lim > 0.0 { lim } else { 0.0 };
                 fm_update(v, 0.0);
             }
