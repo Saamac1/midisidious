@@ -116,6 +116,9 @@ fn modal_tune(rate: i32, inv_rate: f32, v: &mut Voice, f: f32) {
     }
 }
 
+/// Iskun on herätettävä värähtelyjä vähintään näin paljon (ks. `modal_on`)
+const CONTACT_MIN: f32 = 0.4;
+
 /// Hann-pulssin (kosketus) voimakkuus taajuudella f
 fn contact_level(f: f32, sec: f32) -> f32 {
     let x = f * sec;
@@ -159,7 +162,7 @@ pub(crate) fn modal_on(
     if h > 1.0 {
         h = 1.0;
     }
-    let sec = 0.008 * 0.0125f32.powf(h);
+    let mut sec = 0.008 * 0.0125f32.powf(h);
     let mut sum = 0.0f32;
     v.nmode = mt.n as u8;
     v.md_t60 = if inn.decay > 0.005 { inn.decay } else { 0.005 };
@@ -173,6 +176,18 @@ pub(crate) fn modal_on(
         }
         if f < 0.45 * rate as f32 {
             sum += v.md_amp[i] * contact_level(f, sec);
+        }
+    }
+    // Pehmeä nuija ei herätä korkeaa säveltä: tason tasaus vahvistaisi silloin itse iskun
+    // pamaukseksi. Kosketus lyhenee, kunnes värähtelyt heräävät.
+    while sum < CONTACT_MIN && sec > 0.0001 {
+        sec *= 0.9;
+        sum = 0.0;
+        for i in 0..mt.n {
+            let f = v.fbase * mt.ratio[i];
+            if f < 0.45 * rate as f32 {
+                sum += v.md_amp[i] * contact_level(f, sec);
+            }
         }
     }
     if sum < 0.02 {

@@ -448,6 +448,25 @@ fn fixed_modulator_is_the_same() {
     );
 }
 
+/// Pehmeä nuija ja korkeat sävelet: kosketus lyhenee samoin kummassakin
+#[test]
+fn soft_mallet_is_the_same() {
+    if !tools_available() {
+        return;
+    }
+    let cfg = tmp("testi-nuija.cfg");
+    let text = "[1]\nwave = modal\nmaterial = wood\nhardness = 0.2\ntranspose = 24\n\
+                [2]\nwave = modal\nmaterial = blade\nhardness = 0.1\nscatter = 0.5\ntranspose = 12\n";
+    std::fs::write(&cfg, text).unwrap();
+    compare(
+        "nuija",
+        &song_file(),
+        Some(&cfg),
+        &[],
+        SongOptions::default(),
+    );
+}
+
 #[test]
 fn pop_kit_is_the_same() {
     if !tools_available() {

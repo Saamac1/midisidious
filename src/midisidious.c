@@ -503,6 +503,7 @@ static void modal_tune(const Mds *m, MdsVoice *v, float f)
     }
 }
 
+#define CONTACT_MIN .4f            /* iskun on herätettävä värähtelyjä vähintään näin paljon (ks. modal_on) */
 /* Hann-pulssin (kosketus) voimakkuus taajuudella f: pehmeä nuija ei herätä korkeita värähtelyjä */
 static float contact_level(float f, float sec)
 {
@@ -534,6 +535,16 @@ static void modal_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel)
             v->md_amp[i] *= 1.0f + in->scatter * (rnd(m) - .5f);
         }
         if (f < .45f * (float)m->rate) sum += v->md_amp[i] * contact_level(f, sec);
+    }
+    /* Pehmeä nuija ei herätä korkeaa säveltä: tason tasaus vahvistaisi silloin itse iskun pamaukseksi.
+     * Kevyt kappale ponnahtaa nuijasta nopeammin, joten kosketus lyhenee, kunnes värähtelyt heräävät. */
+    while (sum < CONTACT_MIN && sec > .0001f) {
+        sec *= .9f;
+        sum = 0.0f;
+        for (int i = 0; i < mt->n; i++) {
+            float f = v->fbase * mt->ratio[i];
+            if (f < .45f * (float)m->rate) sum += v->md_amp[i] * contact_level(f, sec);
+        }
     }
     if (sum < .02f) sum = .02f;                       /* taso ei riipu materiaalista eikä nuijasta */
     for (int i = 0; i < mt->n; i++) v->md_amp[i] *= 1.5f / sum;
