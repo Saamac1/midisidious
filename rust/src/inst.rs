@@ -1,6 +1,8 @@
 //! Soitin ja kappale (midisidious.h: MusicInstrument, MusicSong, MusicEvent).
 //! Siirretty C-versiosta e30f60a.
 
+use crate::smf::Beat;
+
 /// Soittimen aalto (MUS_*).
 pub mod wave {
     pub const PULSE: u8 = 0;
@@ -201,4 +203,12 @@ pub struct Song {
     pub frame_rate: f32,
     /// ms: silmukan alku `loop`-merkistä (MIDI marker), jos kappaleessa on sellainen
     pub loop_ms: Option<u32>,
+    /// Iskut järjestyksessä. Ensimmäinen on ensimmäisen täyden tahdin alku: 0 tai `start`-merkki,
+    /// jota edeltää kohotahti. Tyhjä, jos tiedostossa ei ole tahteja (SMPTE-aika).
+    pub beats: Vec<Beat>,
+    /// ms: tahtiviiva, johon kappale päättyy. Vajaa viimeinen tahti täydentyy tauolla, ja raidan
+    /// loppu voi pidentää kappaletta tahdeilla, joissa ei soi mitään.
+    pub bars_end: f64,
+    /// Iskua (neljännestä) minuutissa kappaleen alussa
+    pub tempo: f32,
 }

@@ -968,6 +968,7 @@ pub fn load_song(
             }
         }
     }
+    let (beats, bars_end, tempo) = smf::beats(div, &events);
     let (drums, timed) = smf::drum_channels(smf::ticks_to_ms(div, &events)?);
     let mut programs: BTreeMap<u8, u8> = BTreeMap::new();
     for (_, e) in &timed {
@@ -1126,5 +1127,8 @@ pub fn load_song(
         damping: q(settings.damping, 3),
         frame_rate: q(settings.frame_rate, 1),
         loop_ms,
+        beats,
+        bars_end,
+        tempo,
     })
 }
