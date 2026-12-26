@@ -211,6 +211,8 @@ pub struct Song {
     pub bars_end: f64,
     /// Iskua (neljännestä) minuutissa kappaleen alussa
     pub tempo: f32,
-    /// Raidat, joilla on nuotteja, ja niiden kanavat (`Mds::set_level` säätää kanavaa)
+    /// Kappaleen äänipankki asetuksista (`bank`), jos se on valittu
+    pub bank: Option<String>,
+    /// Raidat, joilla on nuotteja, ja niiden kanavat (`Mds::set_heard` ja `Mds::set_vary`)
     pub tracks: Vec<Track>,
 }

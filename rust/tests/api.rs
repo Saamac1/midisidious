@@ -691,3 +691,50 @@ fn a_song_knows_its_tracks() {
     let t: Vec<_> = s.tracks.iter().map(|t| (&t.name[..], t.channels)).collect();
     assert_eq!(t, [("Luuttu", 1 << 2), ("Rummut", 1 << 9 | 1 << 3)]);
 }
+
+/// `set_vary` on sama kuin ohjaimet kappaleessa: ilmaisu CC 11, kaiku CC 91 ja vire taivutus.
+#[test]
+fn a_song_varies_like_its_controllers() {
+    let mid = |cc: &[u8]| {
+        let mut t = vec![0, 0xFF, 3, 1, b'A', 0, 0xC0, 40];
+        t.extend(cc);
+        t.extend([0, 0x90, 60, 100, 0x83, 0x60, 0x80, 60, 0, 0, 0xFF, 0x2F, 0]);
+        let mut m = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+        m.extend((t.len() as u32).to_be_bytes());
+        m.extend(t);
+        let opt = SongOptions {
+            bank: Some("fantasy".into()),
+            reverb: Some(0.5),
+            ..Default::default()
+        };
+        load_song("a.mid", &m, None, &Banks::builtin(), &opt).unwrap()
+    };
+    let render = |song: Song, vary: Option<(f32, f32, f32)>| {
+        let mut m = Mds::new(44100, 21);
+        m.play(Some(Arc::new(song)));
+        if let Some((e, r, s)) = vary {
+            m.set_vary(0, e, r, s);
+        }
+        let mut out = vec![0.0f32; 44100];
+        m.render(&mut out, 1.0);
+        out
+    };
+    let plain = render(mid(&[]), None);
+    assert_eq!(mid(&[]).bank.as_deref(), Some("fantasy"));
+    assert_eq!(plain, render(mid(&[]), Some((1.0, 1.0, 0.0))));
+    let bend = 4096u16 + 8192;
+    let bend = [0, 0xE0, (bend & 127) as u8, (bend >> 7) as u8];
+    for (cc, vary) in [
+        (&[0, 0xB0, 11, 64][..], (64.0 / 127.0, 1.0, 0.0)),
+        (&[0, 0xB0, 91, 32][..], (1.0, 32.0 / 127.0, 0.0)),
+        (&bend[..], (1.0, 1.0, 1.0)),
+    ] {
+        let (a, b) = (render(mid(cc), None), render(mid(&[]), Some(vary)));
+        assert_ne!(a, plain);
+        let off = a
+            .iter()
+            .zip(&b)
+            .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(off < 1e-3, "{vary:?}: {off}");
+    }
+}
