@@ -1,10 +1,15 @@
 //! SMF-lukija (tools/mid2c.py: read_vlq, read_track, parse_midi, ticks_to_ms).
-//! Siirretty C-version työkaluista e30f60a. Lisäksi luetaan `loop`-merkki (meta 0x06).
+//! Siirretty C-version työkaluista e30f60a. Lisäksi luetaan merkit (meta 0x06), tahtilaji
+//! (0x58) ja raidan loppu (0x2F) tahtikarttaa varten.
 
 /// Raidan tapahtuma: tempo (µs neljännekselle), merkki (teksti) tai kanavaviesti.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Raw {
     Tempo(u32),
+    /// Tahtilaji: osoittaja ja nimittäjä (4 = neljännes)
+    Meter(u8, u32),
+    /// Raidan loppu: kertoo tauon, joka jatkuu viimeisen nuotin jälkeen
+    End,
     Marker(String),
     /// (tila & 0xF0, kanava, a, b); nuotti päälle voimakkuudella 0 on jo 0x80
     Midi(u8, u8, u8, u8),
@@ -64,7 +69,11 @@ fn read_track(data: &[u8], where_: &str) -> Result<Vec<(u64, usize, Raw)>, Strin
                     Raw::Marker(String::from_utf8_lossy(body).into_owned()),
                 ));
                 seq += 1;
+            } else if mtype == 0x58 && body.len() >= 2 && body[0] > 0 && body[1] <= 6 {
+                out.push((tick, seq, Raw::Meter(body[0], 1 << body[1])));
+                seq += 1;
             } else if mtype == 0x2F {
+                out.push((tick, seq, Raw::End));
                 break;
             }
             continue;
@@ -134,6 +143,11 @@ pub(crate) fn parse_midi(data: &[u8], name: &str) -> Result<(u16, Vec<Timed>), S
     Ok((div, events))
 }
 
+/// Vain tahtikarttaa varten: ei soita mitään eikä pidennä kappaletta.
+fn silent(e: &Raw) -> bool {
+    matches!(e, Raw::Tempo(_) | Raw::Meter(..) | Raw::End)
+}
+
 /// Tempokartta: tickit -> millisekunnit. Palauttaa [(ms, tapahtuma)] ilman tempoja.
 pub(crate) fn ticks_to_ms(div: u16, events: &[Timed]) -> Result<Vec<(f64, Raw)>, String> {
     if div & 0x8000 != 0 {
@@ -141,7 +155,7 @@ pub(crate) fn ticks_to_ms(div: u16, events: &[Timed]) -> Result<Vec<(f64, Raw)>,
         let per_tick = 1000.0 / (fps * (div & 0xFF) as i64) as f64;
         return Ok(events
             .iter()
-            .filter(|e| !matches!(e.3, Raw::Tempo(_)))
+            .filter(|e| !silent(&e.3))
             .map(|e| (e.0 as f64 * per_tick, e.3.clone()))
             .collect());
     }
@@ -155,9 +169,95 @@ pub(crate) fn ticks_to_ms(div: u16, events: &[Timed]) -> Result<Vec<(f64, Raw)>,
         last_tick = *tick;
         if let Raw::Tempo(t) = ev {
             tempo = *t as u64;
-        } else {
+        } else if !silent(ev) {
             out.push((ms, ev.clone()));
         }
     }
     Ok(out)
+}
+
+/// Isku ja se, alkaako siitä tahti.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beat {
+    pub ms: f64,
+    pub bar: bool,
+}
+
+/// Tahtikartta: (iskut, loppu ms, alkutempo). Tahdit alkavat merkistä `start` (sitä ennen on
+/// kohotahti), muuten alusta. Loppu on tahtiviiva: vajaa viimeinen tahti täydentyy tauolla. Ilman
+/// tahtilajia tahti on 4/4. SMPTE-aikaisella tiedostolla ei ole iskuja.
+pub(crate) fn beats(div: u16, events: &[Timed]) -> (Vec<Beat>, f64, f32) {
+    let first = events.iter().find_map(|e| match e.3 {
+        Raw::Tempo(t) if t > 0 => Some(t),
+        _ => None,
+    });
+    let bpm = 60e6 / first.unwrap_or(500_000) as f32;
+    if div == 0 || div & 0x8000 != 0 {
+        return (vec![], 0.0, bpm);
+    }
+    let div = div as u64;
+    let start = events
+        .iter()
+        .find(|e| matches!(&e.3, Raw::Marker(t) if t.trim().eq_ignore_ascii_case("start")))
+        .map_or(0, |e| e.0);
+    // nuotti saa yltää 32-osan tahtiviivan yli
+    let last = events.iter().map(|e| e.0).max().unwrap_or(0);
+    let last = last.saturating_sub(div / 8).max(start);
+    // tickit -> ms tempojen mukaan
+    let tempos: Vec<(u64, u64)> = events
+        .iter()
+        .filter_map(|e| match e.3 {
+            Raw::Tempo(t) => Some((e.0, t as u64)),
+            _ => None,
+        })
+        .collect();
+    let (mut k, mut from, mut tempo, mut ms) = (0, 0u64, 500_000u64, 0.0f64);
+    let mut time = |tick: u64| {
+        while k < tempos.len() && tempos[k].0 <= tick {
+            ms += ((tempos[k].0 - from) * tempo) as f64 / 1000.0 / div as f64;
+            (from, tempo) = tempos[k];
+            k += 1;
+        }
+        ms + ((tick - from) * tempo) as f64 / 1000.0 / div as f64
+    };
+    let meters: Vec<(u64, u8, u32)> = events
+        .iter()
+        .filter_map(|e| match e.3 {
+            Raw::Meter(n, d) => Some((e.0, n, d)),
+            _ => None,
+        })
+        .collect();
+    let mut meter = (4u8, 4u32);
+    let (mut m, mut out, mut tick) = (0, Vec::new(), start);
+    loop {
+        while m < meters.len() && meters[m].0 <= tick {
+            meter = (meters[m].1, meters[m].2);
+            m += 1;
+        }
+        // 6/8, 9/8 ja 12/8: isku on kolme kahdeksasosaa
+        let (n, unit) = (meter.0 as u64, (div * 4 / meter.1 as u64).max(1));
+        let (n, beat) = if n > 3 && n % 3 == 0 && meter.1 >= 8 {
+            (n / 3, unit * 3)
+        } else {
+            (n, unit)
+        };
+        let mut end = tick + n * beat;
+        // uusi tahtilaji alkaa aina uudesta tahdista
+        if m < meters.len() && meters[m].0 < end {
+            end = meters[m].0;
+        }
+        for i in 0..n {
+            let at = tick + i * beat;
+            if at < end {
+                out.push(Beat {
+                    ms: time(at),
+                    bar: i == 0,
+                });
+            }
+        }
+        tick = end;
+        if tick >= last {
+            return (out, time(tick), bpm);
+        }
+    }
 }
