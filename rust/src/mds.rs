@@ -235,6 +235,8 @@ pub struct Mds {
     tune: [f32; 16],
     /// kanavan uudet nuotit alkavat hiljaa (`set_heard`)
     muted: [bool; 16],
+    /// ohjainten päälle (`set_vary`): ilmaisun ja kaikulähetyksen kerroin ja vireen suhde
+    vary: [[f32; 3]; 16],
     pedal: [u8; 16],
     last_f: [f32; 16],
     arp_n: [u8; 16],
@@ -1070,6 +1072,7 @@ impl Mds {
             bend: [0.0; 16],
             tune: [1.0; 16],
             muted: [false; 16],
+            vary: [[1.0; 3]; 16],
             pedal: [0; 16],
             last_f: [0.0; 16],
             arp_n: [0; 16],
@@ -1190,7 +1193,7 @@ impl Mds {
         let v = &mut self.v[i];
         v.line = line;
         let ch = v.ch as usize;
-        let f = v.f0 * self.bend[ch] * self.tune[ch];
+        let f = v.f0 * self.bend[ch] * self.tune[ch] * self.vary[ch][2];
         let o = (line as usize - 1) * STRING_LEN;
         phys::string_on(
             &mut self.rng,
@@ -1800,7 +1803,7 @@ impl Mds {
             }
         }
         if inn.filter > mf::NONE && inn.filter <= mf::BAND {
-            let expr = self.expr[ch];
+            let expr = self.expr[ch] * self.vary[ch][0];
             let v = &mut self.v[i];
             v.filtered = 1;
             v.ftype = inn.filter;
@@ -1958,6 +1961,7 @@ impl Mds {
         self.held = false;
         self.free = false;
         self.muted = [false; 16];
+        self.vary = [[1.0; 3]; 16];
         let Some(song) = song else { return };
         if song.events.is_empty() && song.length_ms == 0 {
             return;
@@ -2051,6 +2055,18 @@ impl Mds {
     /// kanavat kuuluvat.
     pub fn set_heard(&mut self, ch: u8, heard: bool) {
         self.muted[(ch & 15) as usize] = !heard;
+    }
+
+    /// Muuntelee kanavaa (0..15) kappaleen soidessa, ohjainten päälle: `expression` kertoo
+    /// ilmaisun (voimakkuus ja `filter_expr`), `reverb` kaikulähetyksen, ja `semitones` siirtää
+    /// virettä (ei rumpuja). Liu'uttaminen on kutsujan tehtävä. Uusi kappale alkaa ilman (1, 1, 0).
+    pub fn set_vary(&mut self, ch: u8, expression: f32, reverb: f32, semitones: f32) {
+        let tune = if semitones == 0.0 {
+            1.0
+        } else {
+            (semitones / 12.0).exp2()
+        };
+        self.vary[(ch & 15) as usize] = [expression.max(0.0), reverb.max(0.0), tune];
     }
 
     /// fade_sec <= 0: heti, muuten liukuva hiljennys.
@@ -2329,7 +2345,7 @@ impl Mds {
                         v.fbase = note_hz(nt as i32 + v.transpose as i32);
                     }
                 }
-                v.f0 = v.fbase * self.bend[ch] * self.tune[ch];
+                v.f0 = v.fbase * self.bend[ch] * self.tune[ch] * self.vary[ch][2];
                 if v.glide > 0.0 {
                     let tg = if v.framed != 0 {
                         v.tq
@@ -2352,16 +2368,10 @@ impl Mds {
                     continue;
                 }
             }
-            let x = voice_sample(
-                wt,
-                &mut self.rng,
-                rate,
-                inv_rate,
-                self.expr[ch],
-                &mut self.lines,
-                v,
-            ) * self.vol[ch]
-                * self.expr[ch]
+            let expr = self.expr[ch] * self.vary[ch][0];
+            let x = voice_sample(wt, &mut self.rng, rate, inv_rate, expr, &mut self.lines, v)
+                * self.vol[ch]
+                * expr
                 * (1.0 - v.hush);
             if SPLIT {
                 let g = self.gain * volume;
@@ -2372,7 +2382,7 @@ impl Mds {
                 mr += x * v.gr;
             }
             if rv_on {
-                let send = x * self.inst[ch].reverb * self.rvcc[ch];
+                let send = x * self.inst[ch].reverb * self.rvcc[ch] * self.vary[ch][1];
                 sl += send * v.gl;
                 sr += send * v.gr;
             }
