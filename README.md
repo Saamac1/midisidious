@@ -175,6 +175,16 @@ INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFA
 ole, soi GM-soittimena. Kappaleen omat asetukset voittavat pankin. `[10]`-osiossa on vain `kit`: rumpusetti,
 jota käytetään, kun kappale ei valitse omaansa (soittimella 33, 41 tai 49 tai asetuksella `[10] kit`).
 
+GM-pankin nimi on `gm`: `[song] bank = gm` tai `render.py --bank gm` soittaa kappaleen GM-soittimilla, ja
+`[N] bank = gm` palauttaa yhden kanavan GM-soittimiin, vaikka kappaleella on muu pankki:
+
+```ini
+[song]
+bank = scifi
+[3]
+bank = gm        # kanavan 3 jouset GM-pankista
+```
+
 Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen osiot (alla).
 
 **scifi** (`tools/banks/scifi.cfg`): Waldorf/PPG-tyyliset dronet, tasot GM:n mukaiset:

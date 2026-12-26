@@ -102,7 +102,7 @@ def main():
     ap.add_argument("--reverb", type=unit, help="master-kaiun määrä 0–1 (0.3 ≈ sali, 0 = pois)")
     ap.add_argument("--room", type=unit, help="kaiun tilan koko 0–1 (oletus 0.7)")
     ap.add_argument("--damping", type=unit, help="diskantin vaimeneminen kaiussa 0–1 (oletus 0.5)")
-    ap.add_argument("--bank", help="äänipankki koko kappaleelle (tools/banks/NIMI.cfg, esim. scifi)")
+    ap.add_argument("--bank", help="äänipankki koko kappaleelle (gm, scifi, ...: tools/banks/NIMI.cfg)")
     ap.add_argument("--frame-rate", type=frame_rate, metavar="HZ",
                     help="ruututila: modulaatiot porrastuvat kuin C64:llä (50 PAL, 60 NTSC, 0 = pois)")
     ap.add_argument("--frame-events", action="store_const", const=1,

@@ -183,7 +183,7 @@ fn settings_errors_tell_the_line() {
     assert_eq!(e, "a.mid.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0");
     let e = load("[song]\nbank = ei\n").unwrap_err();
     assert!(
-        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, popjazz, scifi)"),
+        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, gm, popjazz, scifi)"),
         "{e}"
     );
     let e = load("[17]\n").unwrap_err();
@@ -496,4 +496,24 @@ fn a_bank_picks_the_kit_unless_the_song_does() {
     assert_eq!(get(Some(40), Some("popjazz"), None), kit::BRUSH);
     assert_eq!(get(None, Some("popjazz"), Some("standard")), kit::STANDARD);
     assert_eq!(get(None, Some("scifi"), None), kit::STANDARD);
+}
+
+#[test]
+fn the_gm_bank_has_a_name() {
+    let mut mid = one_note();
+    let note = [0, 0x90, 60, 100];
+    let at = mid.windows(4).position(|w| w == note).unwrap();
+    mid.splice(at..at, [0, 0xC0, 48]); // ennen nuottia: soitinvaihto 49 (jousisto)
+    let len = (mid.len() - 22) as u32;
+    mid[18..22].copy_from_slice(&len.to_be_bytes());
+    let banks = Banks::builtin();
+    let load = |cfg| {
+        load_song("a.mid", &mid, cfg, &banks, &SongOptions::default())
+            .unwrap()
+            .inst[0]
+    };
+    let gm = load(None);
+    assert_ne!(load(Some("[song]\nbank = scifi\n")), gm);
+    assert_eq!(load(Some("[song]\nbank = gm\n")), gm);
+    assert_eq!(load(Some("[song]\nbank = scifi\n[1]\nbank = gm\n")), gm);
 }

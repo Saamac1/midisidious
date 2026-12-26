@@ -387,6 +387,7 @@ impl Banks {
     /// Mukana tulevat pankit (tools/banks/*.cfg).
     pub fn builtin() -> Banks {
         let mut b = Banks::empty();
+        b.add("gm", include_str!("../../tools/banks/gm.cfg"));
         b.add("scifi", include_str!("../../tools/banks/scifi.cfg"));
         b.add("fantasy", include_str!("../../tools/banks/fantasy.cfg"));
         b.add("chiptune", include_str!("../../tools/banks/chiptune.cfg"));
