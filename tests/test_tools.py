@@ -57,7 +57,7 @@ def write_mid(data, cfg=None):
     return f.name
 
 
-MODAL_OFF = "0, 0.300f, 0.600f, 0.000f, 0.00f, 0.500f, 0.500f, 0.000f, 0.000f, 0.000f, 0.00f"   # modaaliavaimet ja fm_hz (oletus)
+MODAL_OFF = "0, 0.300f, 0.600f, 0.000f, 0.00f, 0.500f, 0.500f, 0.000f, 0.000f, 0.000f, 0.00f, 0.000f"   # modaaliavaimet, fm_hz ja decay_key (oletus)
 WT_OFF = "0, 0, 0.000f, 0.000f, 0.500f, 0, 0.000f, 0, 0.000f, 0.000f, 1, 0.00f, 0.000f, 0.000f, " + MODAL_OFF                                 # c_inst: wavetable-avaimet (oletus)
 BOW_OFF = "0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.00f, 0.050f, 0.00f, 0.000f, " + WT_OFF   # jouset pois
 FM_OFF = "1.0000f, 0.000f, 0.000f, 0.5000f, 0.000f, 0.000f, " + BOW_OFF   # FM pois ja jousiavaimet pois
@@ -334,7 +334,7 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual((insts[1]["fm_index"], insts[1]["fm_ratio"]), (1, 1))
         self.assertEqual(insts[2]["fm_index"], 0)                           # oletus: ei FM:ää
         hz = self.convert(data, "[1]\nwave = fm\nfm_index = 2\nfm_hz = 180\n")["insts"][0]
-        self.assertTrue(mid2c.c_inst(hz).endswith(", 180.00f}"))            # kiinteä modulaattori
+        self.assertTrue(mid2c.c_inst(hz).endswith(", 180.00f, 0.000f}"))            # kiinteä modulaattori
         for p in (4, 5, 14, 39, 61, 98, 112):                        # GM-pankin FM-soittimet
             with self.subTest(program=p):
                 i = mid2c.default_instrument(p, 0)
@@ -438,9 +438,9 @@ class Mid2cTest(unittest.TestCase):
                "creak = 35\ncreak_var = 0.7\n")
         c = mid2c.c_inst(self.convert(data, cfg)["insts"][0])
         self.assertTrue(c.startswith("{MUS_MODAL,"), c)
-        self.assertTrue(c.endswith(", 5, 0.200f, 0.400f, 0.500f, 35.00f, 0.700f, 0.500f, 0.000f, 0.000f, 0.000f, 0.00f}"), c)
+        self.assertTrue(c.endswith(", 5, 0.200f, 0.400f, 0.500f, 35.00f, 0.700f, 0.500f, 0.000f, 0.000f, 0.000f, 0.00f, 0.000f}"), c)
         c = mid2c.c_inst(self.convert(data, "[1]\nwave = string\ndamp = 0.3\nbody = 0.8\nstiff = 0.4\noctave = 0.6\n")["insts"][0])
-        self.assertTrue(c.startswith("{MUS_STRING,") and c.endswith(", 0.300f, 0.800f, 0.400f, 0.600f, 0.00f}"), c)
+        self.assertTrue(c.startswith("{MUS_STRING,") and c.endswith(", 0.300f, 0.800f, 0.400f, 0.600f, 0.00f, 0.000f}"), c)
         with self.assertRaisesRegex(mid2c.MidiError, "tuntematon material = juusto"):
             self.convert(data, "[1]\nmaterial = juusto\n")
 

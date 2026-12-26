@@ -512,7 +512,7 @@ static float contact_level(float f, float sec)
     return fabsf(sinf(PI * x) / (PI * x * (1.0f - x * x)));
 }
 
-static void modal_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel)
+static void modal_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel, float t60)
 {
     v->material = in->material < MUS_MATERIALS ? in->material : 0;
     const Material *mt = &MATERIAL[v->material];
@@ -524,7 +524,7 @@ static void modal_on(Mds *m, MdsVoice *v, const MusicInstrument *in, float vel)
     if (h > 1.0f) h = 1.0f;
     float sec = .008f * powf(.0125f, h), sum = 0.0f;
     v->nmode = (uint8_t)mt->n;
-    v->md_t60 = in->decay > .005f ? in->decay : .005f;
+    v->md_t60 = t60 > .005f ? t60 : .005f;
     for (int i = 0; i < mt->n; i++) {
         float f = v->fbase * mt->ratio[i];
         v->md_tune[i] = 1.0f;
@@ -1252,7 +1252,7 @@ static void unison(Mds *m, MdsVoice *v, const MusicInstrument *in, float pan, in
         float r = exp2f(.5f * in->unison_detune * x / 1200.0f);
         w->f0 *= r; w->fbase *= r;
         w->lfo_depth *= r;
-        if (w->wave == W_STRING) string_on(m, w, in, (float)velocity / 127.0f, in->decay);   /* oma kieli */
+        if (w->wave == W_STRING) string_on(m, w, in, (float)velocity / 127.0f, v->md_t60);   /* oma kieli */
         w->ph = rnd(m);
         if (w->det > 1.0f) w->ph2 = rnd(m);
         if (w->dr_cents > 0.0f) {
@@ -1271,10 +1271,16 @@ static void unison(Mds *m, MdsVoice *v, const MusicInstrument *in, float pan, in
     }
 }
 
+/* nuotin decay: decay_key lyhentää korkeita ja pidentää matalia (piano, kitara, harppu) */
+static float note_decay(const MusicInstrument *in, float f)
+{
+    return in->decay_key > 0.0f ? in->decay * powf(261.63f / f, in->decay_key) : in->decay;
+}
+
 static void note_on(Mds *m, int ch, int note, int velocity)
 {
     const MusicInstrument *in = m->inst[ch];
-    float vel = (float)velocity / 127.0f;
+    float vel = (float)velocity / 127.0f, dec = note_decay(in, note_hz(note + in->transpose));
     if (in->wave == MUS_DRUMS) { m->dvel = vel; drum(m, ch, note, vel * in->volume, in->kit); return; }
     if (in->volume <= 0.0f) return;                          /* mykistetty: ei varata ääntä */
     MdsVoice *v = 0;
@@ -1312,9 +1318,9 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->pw = in->pw;
     v->pwm = in->pwm;
     v->pwm_rate = in->pwm_rate;
-    v->attack = in->attack; v->decay = in->decay; v->sustain = in->sustain; v->release = in->release;
+    v->attack = in->attack; v->decay = dec; v->sustain = in->sustain; v->release = in->release;
     if (in->vel_attack > 0.0f) v->attack *= 1.0f + in->vel_attack * (1.0f - vel);   /* hiljainen: hitaampi */
-    v->k_dec = exp_coef(in->decay, m->rate);
+    v->k_dec = exp_coef(dec, m->rate);
     v->k_rel = exp_coef(in->release, m->rate);
     v->vel = vel * in->volume;
     v->gate = 1;
@@ -1325,8 +1331,8 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     v->transpose = (int8_t)in->transpose;
     v->fbase = note_hz(note + in->transpose);
     v->f0 = v->fbase;
-    if (v->wave == W_MODAL) modal_on(m, v, in, vel);
-    if (v->wave == W_STRING) string_on(m, v, in, vel, in->decay);
+    if (v->wave == W_MODAL) modal_on(m, v, in, vel, dec);
+    if (v->wave == W_STRING) string_on(m, v, in, vel, dec);
     if (in->arp > 0.0f) { v->arp = 1; v->arp_note = (uint8_t)note; v->arp_rate = in->arp; }
     else if (in->glide > 0.0f && m->last_f[ch] > 0.0f) {   /* liuku edellisestä nuotista */
         v->glide = in->glide;
@@ -1420,7 +1426,7 @@ static void note_on(Mds *m, int ch, int note, int velocity)
         w->f0 *= 2.0f; w->fbase *= 2.0f;
         w->lfo_depth *= 2.0f;
         w->vel *= in->octave;
-        string_on(m, w, in, vel, .7f * in->decay);
+        string_on(m, w, in, vel, .7f * dec);
     }
 }
 

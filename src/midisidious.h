@@ -128,6 +128,8 @@ typedef struct {
     float   stiff;             /* MUS_STRING 0..1: jäykkyys, ylä-äänet hieman yläkanttiin (teräs, cembalo) */
     float   octave;            /* MUS_STRING 0..1: toinen kieli oktaavia ylempänä (cembalon 4', luutun bassoparit) */
     float   fm_hz;             /* FM: modulaattorin kiinteä taajuus (Hz), ohittaa fm_ration; 0 = seuraa säveltä */
+    float   decay_key;         /* 0..2: decay lyhenee korkeilla ja pitenee matalilla sävelillä (1 = puolittuu
+                                  oktaavissa, C4 = decay) */
 } MusicInstrument;
 
 typedef struct {
