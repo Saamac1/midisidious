@@ -126,7 +126,9 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
 -pankista, jonka jokainen soitin on tehty SID-tyyliin (`GM_FAMILY`,
 `GM_TONE` ja `GM_PROGRAM` tiedostossa `tools/mid2c.py`):
 
-- orkesterisoittimet pehmeämmin: flyygeli sahalla ja vasaraverholla (isku kirkas,
+- flyygeli kielisynteesillä: huopavasara, kaksi kieltä, basso soi pitkään ja diskantti lyhyesti.
+  Jos asetukset tai pankki valitsevat aallon (`wave`), pohjana on SID-flyygeli
+- orkesterisoittimet pehmeämmin: SID-flyygeli sahalla ja vasaraverholla (isku kirkas,
   sointi tummuu, kova lyönti kirkkaampi); oboe ja englannintorvi leveällä pulssilla,
   hiljaisella PWM:llä ja ilmaisulla; vaskipuhaltimet (trumpetti, pasuuna, tuuba,
   käyrätorvi) sahalla, loivalla resonanssilla ja maltillisella "bwaap"-iskulla,
@@ -348,7 +350,7 @@ kit = orchestra
 | `fm_index` | 0–20: FM:n modulaatioindeksi; mitä suurempi, sitä kirkkaampi (0 = ei FM:ää, oletus). Toimii kaikilla aalloilla paitsi kohinalla |
 | `fm_ratio` | 0,0625–32: modulaattorin taajuus × sävel (oletus 1). Kokonaisluku harmoninen (basso, vaski, urut), muu epäharmoninen (kellot: 1,41, 3,5) |
 | `fm_hz` | 0–8000 Hz: modulaattorin kiinteä taajuus, ohittaa `fm_ratio`n (0 = pois, oletus). Sointi muuttuu sävelen mukana: 1–15 huojunta, 20–80 murina, 100–500 epävireinen metalli, yli 1000 ja lyhyt `fm_env` = sama naksahdus koko asteikolla. |
-| `decay_key` | 0–2: `decay` riippuu sävelestä, C4 = `decay`; 1 = puolittuu oktaavissa ylöspäin ja kaksinkertaistuu alaspäin (0 = pois). Kokeilu, vain C-versiossa |
+| `decay_key` | 0–2: `decay` riippuu sävelestä, C4 = `decay`; 1 = puolittuu oktaavissa ylöspäin ja kaksinkertaistuu alaspäin (0 = pois). Kielille, kappaleille ja ADSR-decaylle |
 | `fm_env`, `fm_decay` | -20–20 lisäindeksiä nuotin alussa, laskee ajassa 0–10 s (-60 dB, oletus 0,5). Positiivinen = kirkas isku (piano, basso), negatiivinen = indeksi nousee (vaski) |
 | `fm_vel` | 0–10: lisäindeksiä täydellä voimakkuudella (kova lyönti kirkkaampi) |
 | `fm_feedback` | 0–1: modulaattori moduloi itseään (sini -> saha, karheampi) |

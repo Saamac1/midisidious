@@ -118,9 +118,17 @@ class Mid2cTest(unittest.TestCase):
         self.assertGreater(bass["drive"], 0)
         self.assertEqual(song["insts"][2]["wave"], "saw")           # 48 = jouset
         self.assertEqual(song["insts"][9]["wave"], "drums")         # kanava 10
-        self.assertEqual(song["insts"][1]["wave"], "saw")           # ei soitinvaihtoa: piano (vasaraverho)
-        self.assertGreater(song["insts"][1]["filter_env"], 0)
-        for p in (0, 25, 36, 56):                                     # SID + FM -hybridit: runko SID-aallolla
+        self.assertEqual(song["insts"][1]["wave"], "string")        # ei soitinvaihtoa: flyygeli (kieli)
+        self.assertEqual(song["insts"][1], mid2c.default_instrument(0, 1))
+        self.assertGreater(song["insts"][1]["decay_key"], 0)
+        # aalto asetuksista: pohjana SID-flyygeli (vasaraverho), joten vanhat asetukset soivat ennallaan
+        sid = mid2c.make_instrument(0, 0, {(1, None): {"wave": "saw"}})
+        self.assertEqual(sid, mid2c.default_instrument(0, 0, sid_piano=True))
+        self.assertEqual((sid["wave"], sid["cutoff"], sid["fm_env"], sid["unison"]), ("saw", 1200, 1.2, 1))
+        # popjazz-pankin flyygeli on sama soitin
+        pop, gm = mid2c.make_instrument(0, 0, {}, "popjazz"), mid2c.default_instrument(0, 0)
+        self.assertEqual([k for k in mid2c.PIANO if pop[k] != gm[k]], [])
+        for p in (25, 36, 56):                                        # SID + FM -hybridit: runko SID-aallolla
             i = mid2c.default_instrument(p, 0)
             self.assertNotEqual(i["wave"], "fm")
             self.assertTrue(i["fm_env"] != 0 or i["fm_vel"] > 0)
@@ -171,7 +179,7 @@ class Mid2cTest(unittest.TestCase):
                       mid2c.c_inst(i))
 
     def test_cfg_sid_and_bass(self):
-        cfg = ("[song]\nbass = 6\n[1]\nsub = 0.5\ndrive = 0.4\nring = 1.5\nsync = 2\nsync_env = 2\n"
+        cfg = ("[song]\nbass = 6\n[1]\nwave = saw\nsub = 0.5\ndrive = 0.4\nring = 1.5\nsync = 2\nsync_env = 2\n"
                "sync_decay = 0.2\narp = 20\nglide = 0.08\n")
         song = self.convert(midi([[(0, b"\xc1\x24"), (0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         i = song["insts"][0]
@@ -301,7 +309,7 @@ class Mid2cTest(unittest.TestCase):
         # 1 tikki = 1 ms: kanava 1 ja 2 ruututilassa (20 ms), kanava 3 jättäytyy pois
         data = midi([[(0, TEMPO_60), (7, b"\x90\x3c\x64"), (0, b"\x92\x40\x64"), (5, b"\x80\x3c\x00"),
                       (13, b"\x91\x3e\x64"), (35, b"\x81\x3e\x00"), (10, b"\x82\x40\x00")]], div=1000)
-        cfg = "[song]\nframe_rate = 50\nframe_events = 1\n[3]\nframe = 0\n"
+        cfg = "[song]\nframe_rate = 50\nframe_events = 1\n[DEFAULT]\nwave = saw\n[3]\nframe = 0\n"
         song = self.convert(data, cfg)
         self.assertEqual(song["frame_rate"], 50)
         self.assertEqual(song["events"], [(7, "MEV_ON", 2, 64, 100),       # pois ruututilasta: ennallaan
@@ -470,7 +478,7 @@ class Mid2cTest(unittest.TestCase):
         for p, t in ((16, "drawbar"), (19, "plenum"), (20, "reed"), (52, "a"), (53, "o")):   # urut ja kuoro
             i = mid2c.default_instrument(p, 0)
             self.assertEqual((i["wave"], i["table"]), ("table", t))
-        self.assertEqual(mid2c.default_instrument(0, 0)["wave"], "saw")             # muut ennallaan
+        self.assertEqual(mid2c.default_instrument(48, 0)["wave"], "saw")            # muut ennallaan
         cfg = "[1]\nwave = table\ntable = flute\ntable2 = o\nmorph = 0.3\nmorph_env = -0.5\nmorph_decay = 2\n"
         song = self.convert(midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]]), cfg)
         c = mid2c.c_inst(song["insts"][0])
@@ -481,7 +489,7 @@ class Mid2cTest(unittest.TestCase):
 
     def test_bowed(self):
         data = midi([[(0, b"\x90\x3c\x64"), (10, b"\x80\x3c\x00")]])
-        cfg = ("[1]\nfilter_expr = 2\nvel_attack = 1.5\nvibrato_delay = 0.4\nvibrato_var = 0.6\n"
+        cfg = ("[DEFAULT]\nwave = saw\n[1]\nfilter_expr = 2\nvel_attack = 1.5\nvibrato_delay = 0.4\nvibrato_var = 0.6\n"
                "vibrato_tone = 0.5\n")
         insts = self.convert(data, cfg)["insts"]
         self.assertTrue(mid2c.c_inst(insts[0]).endswith(", 2.000f, 1.500f, 0.400f, 0.600f, 0.500f, 0.00f, 0.050f, 0.00f, 0.000f, %s}" % WT_OFF))

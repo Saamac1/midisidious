@@ -181,6 +181,7 @@ const FLOAT_KEYS: &[(&str, f64, f64)] = &[
     ("stiff", 0.0, 1.0),
     ("octave", 0.0, 1.0),
     ("fm_hz", 0.0, 8000.0),
+    ("decay_key", 0.0, 2.0),
     // INT_KEYS
     ("transpose", -48.0, 48.0),
     ("unison", 1.0, 7.0),
@@ -662,20 +663,39 @@ fn make_instrument(
     bank: Option<&str>,
     cache: &mut BankCache,
 ) -> Result<Map, String> {
-    let mut inst = default_instrument(program, drums);
-    // näppäyksen kohina: vain kielelle ja kappaleelle, ei jos aalto vaihtuu
-    let plucked = |m: &Map| matches!(m.get("wave").map(|v| v.s()), Some("string" | "modal"));
-    let noise = if plucked(&inst) {
-        inst.remove("noise")
-    } else {
-        None
-    };
     let p = program.unwrap_or(0) + 1;
     let get_bank = |s: Sec| {
         sections
             .get(&s)
             .and_then(|m| m.get("bank"))
             .map(|v| v.s().to_string())
+    };
+    let mut order = Vec::new();
+    if !drums {
+        order.push(Sec::Default);
+        order.push(Sec::Key(None, Some(p)));
+    }
+    order.push(Sec::Key(Some(ch as i32 + 1), None));
+    order.push(Sec::Key(Some(ch as i32 + 1), Some(p)));
+    // pankki tai asetukset valitsevat aallon: flyygelin pohjana SID-flyygeli kuten ennen
+    let mut sid_piano = order
+        .iter()
+        .any(|s| sections.get(s).is_some_and(|m| m.contains_key("wave")));
+    if !drums {
+        let bank = get_bank(Sec::Key(Some(ch as i32 + 1), None))
+            .or_else(|| get_bank(Sec::Default))
+            .or(bank.map(|s| s.to_string()));
+        if let Some(bank) = bank {
+            sid_piano |= cache.get(&bank)?.contains_key(&Sec::Key(None, Some(p)));
+        }
+    }
+    let mut inst = default_instrument(program, drums, sid_piano);
+    // näppäyksen kohina: vain kielelle ja kappaleelle, ei jos aalto vaihtuu
+    let plucked = |m: &Map| matches!(m.get("wave").map(|v| v.s()), Some("string" | "modal"));
+    let noise = if plucked(&inst) {
+        inst.remove("noise")
+    } else {
+        None
     };
     if !drums {
         let bank = get_bank(Sec::Key(Some(ch as i32 + 1), None))
@@ -700,13 +720,6 @@ fn make_instrument(
             inst.extend(m.iter().map(|(k, v)| (*k, v.clone())));
         }
     }
-    let mut order = Vec::new();
-    if !drums {
-        order.push(Sec::Default);
-        order.push(Sec::Key(None, Some(p)));
-    }
-    order.push(Sec::Key(Some(ch as i32 + 1), None));
-    order.push(Sec::Key(Some(ch as i32 + 1), Some(p)));
     for s in order {
         if let Some(m) = sections.get(&s) {
             inst.extend(m.iter().map(|(k, v)| (*k, v.clone())));
@@ -874,6 +887,7 @@ pub(crate) fn c_inst(i: &Map) -> Instrument {
         stiff: q(n("stiff"), 3),
         octave: q(n("octave"), 3),
         fm_hz: q(n("fm_hz"), 2),
+        decay_key: q(n("decay_key"), 3),
     }
 }
 

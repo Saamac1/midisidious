@@ -146,6 +146,9 @@ pub struct Instrument {
     pub octave: f32,
     /// Hz: FM-modulaattorin kiinteä taajuus, ohittaa `fm_ratio`n; 0 = seuraa säveltä
     pub fm_hz: f32,
+    /// 0..2: decay lyhenee korkeilla ja pitenee matalilla sävelillä (1 = puolittuu oktaavissa,
+    /// C4 = `decay`)
+    pub decay_key: f32,
 }
 
 impl Instrument {
@@ -171,6 +174,7 @@ impl Instrument {
             scoop_time drift spread morph morph_env morph_decay mod_rate
             morph_lfo filter_lfo unison_detune unison_width noise
             strike hardness scatter creak creak_var damp body stiff octave fm_hz
+            decay_key
         );
         if self.transpose != to.transpose {
             let d = (to.transpose - self.transpose) as f32;

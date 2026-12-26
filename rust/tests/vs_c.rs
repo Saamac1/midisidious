@@ -467,6 +467,26 @@ fn soft_mallet_is_the_same() {
     );
 }
 
+/// decay_key kielellä, kappaleella ja ADSR:llä; ylhäällä flyygeli ilman asetuksia
+#[test]
+fn decay_key_is_the_same() {
+    if !tools_available() {
+        return;
+    }
+    let cfg = tmp("testi-decay-key.cfg");
+    let text = "[1]\nwave = string\ndecay = 3\ndecay_key = 0.7\noctave = 0.3\nunison = 2\n\
+                [2]\nwave = modal\nmaterial = bar\ndecay_key = 1\n\
+                [3]\nwave = saw\nsustain = 0.1\ndecay_key = 0.5\n[4]\nrelease = 0.4\n";
+    std::fs::write(&cfg, text).unwrap();
+    compare(
+        "decay-key",
+        &song_file(),
+        Some(&cfg),
+        &[],
+        SongOptions::default(),
+    );
+}
+
 #[test]
 fn pop_kit_is_the_same() {
     if !tools_available() {

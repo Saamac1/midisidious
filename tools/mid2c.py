@@ -212,6 +212,14 @@ STRING = _t(wave="string", attack=0, vibrato=0, detune=0, sub=0, drive=0, filter
 MODAL = _t(wave="modal", attack=0, vibrato=0, detune=0, sub=0, filter="none", filter_env=0, filter_vel=0)
 
 
+# flyygeli: huopavasara, kaksi kieltä; basso soi pitkään, diskantti lyhyesti. Vain, kun pankki tai
+# asetukset eivät valitse aaltoa: muuten pohjana on SID-flyygeli GM_PROGRAM[0], jotta `wave = pulse25`
+# perii siltä suodattimen ja verhot kuten ennenkin.
+PIANO = dict(STRING, attack=0, sustain=1, decay=7, decay_key=.6, release=.14, volume=.83, noise=.02,
+             scatter=.05, strike=.13, hardness=.6, damp=.5, stiff=.15, body=.2,
+             unison=2, unison_detune=2, unison_width=.35,
+             filter="low", cutoff=800, resonance=.707, filter_key=.4, filter_vel=4)
+
 GM_PROGRAM = {
     # piano
     0: _t(wave="saw", detune=3, filter="low", cutoff=1200, resonance=.707,       # flyygeli: vasaran isku
@@ -464,8 +472,8 @@ class MidiError(Exception):
     pass
 
 
-def default_instrument(program, ch, drums=None):
-    """drums: onko kanava rumpukanava (None = GM: vain kanava 10)."""
+def default_instrument(program, ch, drums=None, sid_piano=False):
+    """drums: onko kanava rumpukanava (None = GM: vain kanava 10). sid_piano: flyygelin (0) SID-pohja."""
     if ch == DRUM_CH if drums is None else drums:
         return {"wave": "drums", "attack": 0, "decay": 0, "sustain": 0, "release": 0,
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
@@ -481,7 +489,7 @@ def default_instrument(program, ch, drums=None):
             **SID_DEFAULT, "drive": .35 if (program or 0) // 8 == 4 else 0,   # basso: saturaatio
             "kit": "standard", **EXTRA_DEFAULT, "reverb": FAMILY_REVERB.get((program or 0) // 8, .5),
             **FM_DEFAULT, **BOW_DEFAULT, **WT_DEFAULT, **PPG_DEFAULT, **MODAL_DEFAULT,
-            **GM_PROGRAM.get(program or 0, {})}
+            **(GM_PROGRAM.get(program or 0, {}) if program or sid_piano else PIANO)}
 
 
 # ---- SMF-lukija -------------------------------------------------------------
@@ -765,24 +773,25 @@ def make_instrument(ch, program, sections, bank=None, drums=None):
     """Kanavan ch (0–15) soitin soittimella program (0–127 tai None): GM-oletus, äänipankki
     (kanavan oma bank tai kappaleen) ja asetukset. drums: onko rumpukanava (None = GM)."""
     drums = ch == DRUM_CH if drums is None else drums
-    inst = default_instrument(program, ch, drums)
+    p = (program or 0) + 1
+    bank = sections.get((ch + 1, None), {}).get("bank") or (
+        None if drums else sections.get("DEFAULT", {}).get("bank")) or bank
+    order = ([] if drums else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
+    own_wave = (bank and (None, p) in read_bank(bank)) or any("wave" in sections.get(s, {}) for s in order)
+    inst = default_instrument(program, ch, drums, sid_piano=own_wave)
     plucked = inst["wave"] in ("string", "modal")
     noise = inst["noise"]
     if plucked:
         inst["noise"] = None                                # näppäyksen kohina: vain kielelle ja kappaleelle
-    p = (program or 0) + 1
     if not drums:
-        bank = sections.get((ch + 1, None), {}).get("bank") or sections.get("DEFAULT", {}).get("bank") or bank
         if bank:                                            # pankin [DEFAULT] vain sen omille soittimille
             b = read_bank(bank)
             if (None, p) in b:
                 inst.update(b.get("DEFAULT", {}))
                 inst.update(b[(None, p)])
     elif inst["kit"] == "standard":                         # kappale ei valitse settiä soittimella: pankin setti
-        bank = sections.get((ch + 1, None), {}).get("bank") or bank
         if bank:
             inst.update(read_bank(bank).get((DRUM_CH + 1, None), {}))
-    order = ([] if drums else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
     for sec in order:
         inst.update(sections.get(sec, {}))
     inst.pop("bank", None)
