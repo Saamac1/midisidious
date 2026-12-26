@@ -1,7 +1,7 @@
 //! Soitin ja kappale (midisidious.h: MusicInstrument, MusicSong, MusicEvent).
 //! Siirretty C-versiosta e30f60a.
 
-use crate::smf::Beat;
+use crate::smf::{Beat, Track};
 
 /// Soittimen aalto (MUS_*).
 pub mod wave {
@@ -211,4 +211,6 @@ pub struct Song {
     pub bars_end: f64,
     /// Iskua (neljännestä) minuutissa kappaleen alussa
     pub tempo: f32,
+    /// Raidat, joilla on nuotteja, ja niiden kanavat (`Mds::set_level` säätää kanavaa)
+    pub tracks: Vec<Track>,
 }

@@ -30,11 +30,15 @@ const W_MODAL: u8 = 6;
 const W_STRING: u8 = 7;
 
 const RETRIG_FADE: f32 = 0.005;
+/// Hiljennetyn kanavan nousu kuuluviin (s): ei naksahda, mutta isku kuuluu heti.
+const HEARD_RISE: f32 = 0.008;
 pub(crate) const FILTER_STEP: u32 = 32;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Voice {
     pub(crate) active: u8,
+    /// paljonko puuttuu täydestä tasosta (`set_heard`): 1 = hiljaa
+    hush: f32,
     wave: u8,
     filtered: u8,
     pub(crate) perc: u8,
@@ -229,6 +233,8 @@ pub struct Mds {
     bend: [f32; 16],
     /// kanavan viritys tehosteille (`tune`), 1 = ei siirtoa
     tune: [f32; 16],
+    /// kanavan uudet nuotit alkavat hiljaa (`set_heard`)
+    muted: [bool; 16],
     pedal: [u8; 16],
     last_f: [f32; 16],
     arp_n: [u8; 16],
@@ -1063,6 +1069,7 @@ impl Mds {
             pan: [0.0; 16],
             bend: [0.0; 16],
             tune: [1.0; 16],
+            muted: [false; 16],
             pedal: [0; 16],
             last_f: [0.0; 16],
             arp_n: [0; 16],
@@ -1223,6 +1230,8 @@ impl Mds {
                 || v.note != self.dnote
                 || v.comp as i32 != comp
                 || v.wave != wave
+                // hiljainen isku ei jatka kuuluvaa
+                || (self.muted[ch] && v.hush == 0.0)
             {
                 continue;
             }
@@ -1613,6 +1622,8 @@ impl Mds {
                 || o.ch as usize != ch
                 || o.note as i32 != note
                 || o.retired != 0
+                // hiljainen nuotti ei katkaise kuuluvan loppua
+                || (self.muted[ch] && o.hush == 0.0)
             {
                 continue;
             }
@@ -1946,6 +1957,7 @@ impl Mds {
         self.looping = None;
         self.held = false;
         self.free = false;
+        self.muted = [false; 16];
         let Some(song) = song else { return };
         if song.events.is_empty() && song.length_ms == 0 {
             return;
@@ -2031,6 +2043,14 @@ impl Mds {
                 release(v);
             }
         }
+    }
+
+    /// Kuuluuko kanava (0..15). Hiljainen kanava soi eteenpäin, joten se tulee takaisin oikeasta
+    /// kohdasta: myös silloin soivat nuotit nousevat kuuluviin (`HEARD_RISE`). Hiljennettäessä
+    /// kuuluvat nuotit soivat loppuun, ja vasta uudet alkavat hiljaa. Uuden kappaleen kaikki
+    /// kanavat kuuluvat.
+    pub fn set_heard(&mut self, ch: u8, heard: bool) {
+        self.muted[(ch & 15) as usize] = !heard;
     }
 
     /// fade_sec <= 0: heti, muuten liukuva hiljennys.
@@ -2283,6 +2303,12 @@ impl Mds {
                 continue;
             }
             let ch = v.ch as usize;
+            // p0: jo soiva rumpu vaimennetaan, eikä se ala alusta
+            if v.n == 0 && v.p0 == 0.0 && self.muted[ch] {
+                v.hush = 1.0;
+            } else if v.hush > 0.0 && !self.muted[ch] {
+                v.hush = (v.hush - inv_rate / HEARD_RISE).max(0.0);
+            }
             if edge && v.framed != 0 {
                 v.frames += 1;
                 v.tq = v.frames as f32 / frame_rate;
@@ -2335,7 +2361,8 @@ impl Mds {
                 &mut self.lines,
                 v,
             ) * self.vol[ch]
-                * self.expr[ch];
+                * self.expr[ch]
+                * (1.0 - v.hush);
             if SPLIT {
                 let g = self.gain * volume;
                 out[ch][0] += x * v.gl * g;
