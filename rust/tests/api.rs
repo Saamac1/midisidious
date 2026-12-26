@@ -625,3 +625,72 @@ fn a_released_song_rings_out() {
     assert!(!m.playing());
     assert!(m.position() < 44100, "loppuja tapahtumia ei odoteta");
 }
+
+/// Kanavan taso liukuu ohjainten päällä, ja kappale soi eteenpäin hiljaisenakin.
+#[test]
+fn a_channels_level_glides() {
+    let play = |set: &dyn Fn(&mut Mds)| {
+        let mut m = Mds::new(44100, 21);
+        m.play(Some(Arc::new(test_song())));
+        set(&mut m);
+        m
+    };
+    let mut full = play(&|_| {});
+    let mut mute = play(&|m| (0..16).for_each(|c| m.set_level(c, 0.0, 0.0)));
+    assert!(run(&mut full, 4410) > 0.0);
+    assert_eq!(run(&mut mute, 4410), 0.0);
+    assert_eq!(mute.position(), full.position());
+    // ylös: samat näytteet kuin koko ajan soineella
+    (0..16).for_each(|c| mute.set_level(c, 1.0, 0.01));
+    let (mut a, mut b) = ([0.0f32; 2], [0.0f32; 2]);
+    let mut worst = 0.0f32;
+    for k in 0..4410 {
+        (a, b) = ([0.0; 2], [0.0; 2]);
+        let [l, r] = &mut a;
+        full.sample(l, r);
+        let [l, r] = &mut b;
+        mute.sample(l, r);
+        assert!(b[0].abs() <= a[0].abs() + 1e-6, "{k}");
+        worst = if k > 441 {
+            worst.max((a[0] - b[0]).abs())
+        } else {
+            0.0
+        };
+    }
+    assert_eq!((worst, a), (0.0, b));
+    // uusi kappale alkaa täydestä tasosta
+    mute.set_level(0, 0.0, 0.0);
+    mute.play(Some(Arc::new(test_song())));
+    assert!(run(&mut mute, 4410) > 0.0);
+}
+
+#[test]
+fn a_song_knows_its_tracks() {
+    let track = |name: &str, body: &[u8]| {
+        let mut t = vec![0, 0xFF, 3, name.len() as u8];
+        t.extend(name.as_bytes());
+        t.extend(body);
+        t.extend([0, 0xFF, 0x2F, 0]);
+        let mut m = b"MTrk".to_vec();
+        m.extend((t.len() as u32).to_be_bytes());
+        m.extend(t);
+        m
+    };
+    let mut mid = b"MThd\0\0\0\x06\0\x01\0\x03\x01\xe0".to_vec();
+    mid.extend(track("Nimi", &[]));
+    mid.extend(track("Luuttu", &[0, 0x92, 60, 90, 96, 0x82, 60, 0]));
+    mid.extend(track(
+        "Rummut",
+        &[0, 0x99, 36, 90, 0, 0x93, 40, 90, 96, 0x83, 40, 0],
+    ));
+    let s = load_song(
+        "a.mid",
+        &mid,
+        None,
+        &Banks::builtin(),
+        &SongOptions::default(),
+    )
+    .unwrap();
+    let t: Vec<_> = s.tracks.iter().map(|t| (&t.name[..], t.channels)).collect();
+    assert_eq!(t, [("Luuttu", 1 << 2), ("Rummut", 1 << 9 | 1 << 3)]);
+}

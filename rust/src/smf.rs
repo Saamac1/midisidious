@@ -13,6 +13,8 @@ pub(crate) enum Raw {
     /// Raidan loppu: kertoo tauon, joka jatkuu viimeisen nuotin jälkeen
     End,
     Marker(String),
+    /// Raidan nimi
+    Name(String),
     /// Rolandin GS-SysEx: kanava rummuiksi tai pois (USE FOR RHYTHM PART)
     GsDrums(u8, bool),
     GsReset,
@@ -116,6 +118,13 @@ fn read_track(data: &[u8], where_: &str) -> Result<Vec<(u64, usize, Raw)>, Strin
                     Raw::Marker(String::from_utf8_lossy(body).into_owned()),
                 ));
                 seq += 1;
+            } else if mtype == 0x03 {
+                out.push((
+                    tick,
+                    seq,
+                    Raw::Name(String::from_utf8_lossy(body).trim().to_string()),
+                ));
+                seq += 1;
             } else if mtype == 0x58 && body.len() >= 2 && body[0] > 0 && body[1] <= 6 {
                 out.push((tick, seq, Raw::Meter(body[0], 1 << body[1])));
                 seq += 1;
@@ -197,9 +206,34 @@ pub(crate) fn parse_midi(data: &[u8], name: &str) -> Result<(u16, Vec<Timed>), S
     Ok((div, events))
 }
 
-/// Vain tahtikarttaa varten: ei soita mitään eikä pidennä kappaletta.
+/// Raita, jolla on nuotteja: nimi ja kanavat, joilla se soi.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub name: String,
+    /// bitti kanavaa kohti: 1 << 9 on kanava 10
+    pub channels: u16,
+}
+
+/// Kappaleen raidat, joilla on nuotteja, tiedoston järjestyksessä.
+pub(crate) fn tracks(events: &[Timed]) -> Vec<Track> {
+    let mut all: std::collections::BTreeMap<usize, Track> = Default::default();
+    for (_, t, _, e) in events {
+        let track = all.entry(*t).or_insert(Track {
+            name: String::new(),
+            channels: 0,
+        });
+        match e {
+            Raw::Name(n) if track.name.is_empty() => track.name.clone_from(n),
+            Raw::Midi(0x90, ch, ..) => track.channels |= 1 << ch,
+            _ => {}
+        }
+    }
+    all.into_values().filter(|t| t.channels != 0).collect()
+}
+
+/// Ei soita mitään eikä pidennä kappaletta: tahtikartan ja raitojen tiedot.
 fn silent(e: &Raw) -> bool {
-    matches!(e, Raw::Tempo(_) | Raw::Meter(..) | Raw::End)
+    matches!(e, Raw::Tempo(_) | Raw::Meter(..) | Raw::End | Raw::Name(_))
 }
 
 /// Tempokartta: tickit -> millisekunnit. Palauttaa [(ms, tapahtuma)] ilman tempoja.

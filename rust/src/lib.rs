@@ -45,7 +45,7 @@ mod wavetable;
 pub use cfg::{Banks, SongOptions, instrument, load_song};
 pub use inst::{Event, Instrument, Song, ev, filter, kit, material, wave};
 pub use mds::{Mds, STRINGS, VOICES};
-pub use smf::Beat;
+pub use smf::{Beat, Track};
 
 /// C-version commit, josta tämä on siirretty.
 pub const PORTED_FROM: &str = "d78e251";

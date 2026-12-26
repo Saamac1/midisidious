@@ -229,6 +229,11 @@ pub struct Mds {
     bend: [f32; 16],
     /// kanavan viritys tehosteille (`tune`), 1 = ei siirtoa
     tune: [f32; 16],
+    /// kanavan taso ohjainten päällä (`set_level`), kohde ja askel näytettä kohti
+    level: [f32; 16],
+    level_to: [f32; 16],
+    level_step: [f32; 16],
+    level_glides: bool,
     pedal: [u8; 16],
     last_f: [f32; 16],
     arp_n: [u8; 16],
@@ -1063,6 +1068,10 @@ impl Mds {
             pan: [0.0; 16],
             bend: [0.0; 16],
             tune: [1.0; 16],
+            level: [1.0; 16],
+            level_to: [1.0; 16],
+            level_step: [0.0; 16],
+            level_glides: false,
             pedal: [0; 16],
             last_f: [0.0; 16],
             arp_n: [0; 16],
@@ -1946,6 +1955,9 @@ impl Mds {
         self.looping = None;
         self.held = false;
         self.free = false;
+        self.level = [1.0; 16];
+        self.level_to = [1.0; 16];
+        self.level_glides = false;
         let Some(song) = song else { return };
         if song.events.is_empty() && song.length_ms == 0 {
             return;
@@ -2029,6 +2041,40 @@ impl Mds {
             if v.active != 0 && v.perc == 0 && v.gate != 0 {
                 v.held = 0;
                 release(v);
+            }
+        }
+    }
+
+    /// Kanavan taso 0..1 MIDI-ohjainten (CC 7 ja 11) päällä: se ei muuta niitä, ja kappale soi
+    /// eteenpäin hiljaisenakin. Liukuu `glide_sec` sekunnissa, 0 = heti. Uusi kappale alkaa
+    /// tasosta 1. Kanavat ovat 0..15.
+    pub fn set_level(&mut self, ch: u8, level: f32, glide_sec: f32) {
+        let c = (ch & 15) as usize;
+        let to = level.clamp(0.0, 1.0);
+        self.level_to[c] = to;
+        let n = glide_sec * self.rate as f32;
+        if n > 1.0 {
+            self.level_step[c] = (to - self.level[c]) / n;
+            self.level_glides = true;
+        } else {
+            self.level[c] = to;
+        }
+    }
+
+    /// Tasojen liuku yhden näytteen verran.
+    fn glide_levels(&mut self) {
+        self.level_glides = false;
+        for c in 0..16 {
+            let left = self.level_to[c] - self.level[c];
+            if left == 0.0 {
+                continue;
+            }
+            let step = self.level_step[c];
+            if step == 0.0 || left.abs() <= step.abs() {
+                self.level[c] = self.level_to[c];
+            } else {
+                self.level[c] += step;
+                self.level_glides = true;
             }
         }
     }
@@ -2266,6 +2312,9 @@ impl Mds {
             return;
         };
         let (mut ml, mut mr, mut sl, mut sr) = (ext[0], ext[1], ext[0], ext[1]);
+        if self.level_glides {
+            self.glide_levels();
+        }
         let mut edge = false;
         if self.frame_len > 0.0 {
             self.frame_acc += 1.0;
@@ -2335,7 +2384,8 @@ impl Mds {
                 &mut self.lines,
                 v,
             ) * self.vol[ch]
-                * self.expr[ch];
+                * self.expr[ch]
+                * self.level[ch];
             if SPLIT {
                 let g = self.gain * volume;
                 out[ch][0] += x * v.gl * g;
