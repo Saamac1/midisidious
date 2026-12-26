@@ -1134,6 +1134,7 @@ pub fn load_song(
         beats,
         bars_end,
         tempo,
+        bank,
         tracks,
     })
 }
