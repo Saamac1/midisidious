@@ -1435,7 +1435,16 @@ static void test_string(void)
     note_pitch(&in, 72);                                     /* … ja 12. osasävel noin 30 senttiä yläkantissa */
     double p12 = 12 * 440 * pow(2, 3 / 12.0);
     CHECK(goertzel(abuf, 0, 22050, p12 * pow(2, 32 / 1200.0)) > 5 * goertzel(abuf, 0, 22050, p12));
-    in.stiff = 0; in.damp = .5f;
+    in.stiff = 0; in.damp = 0;                               /* decay_key: matala soi pidempään, korkea lyhyemmin */
+    in.decay = 1;
+    double left[3];
+    for (int k = 0; k < 3; k++) {
+        in.decay_key = .7f; in.transpose = k * 24 - 33;      /* C2, C4, C6 */
+        play_note(&in, 100, 900);
+        left[k] = win_rms(abuf, 17640, 22050) / win_rms(abuf, 0, 4410);
+    }
+    CHECK(left[0] > 2 * left[1] && left[1] > 2 * left[2]);
+    in.decay_key = 0; in.transpose = 0; in.damp = .5f;
     in.decay = 1;                                            /* T60: puolessa sekunnissa -30 dB */
     in.damp = 0; in.hardness = 0; in.strike = .5f;
     play_note(&in, 100, 900);

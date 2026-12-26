@@ -138,6 +138,7 @@ pub(crate) fn modal_on(
     v: &mut Voice,
     inn: &Instrument,
     vel: f32,
+    t60: f32,
 ) {
     v.material = if (inn.material as usize) < material::COUNT {
         inn.material
@@ -165,7 +166,7 @@ pub(crate) fn modal_on(
     let mut sec = 0.008 * 0.0125f32.powf(h);
     let mut sum = 0.0f32;
     v.nmode = mt.n as u8;
-    v.md_t60 = if inn.decay > 0.005 { inn.decay } else { 0.005 };
+    v.md_t60 = if t60 > 0.005 { t60 } else { 0.005 };
     for i in 0..mt.n {
         let f = v.fbase * mt.ratio[i];
         v.md_tune[i] = 1.0;

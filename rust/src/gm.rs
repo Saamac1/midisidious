@@ -65,6 +65,15 @@ fn modal() -> Map {
     t!(; wave = "modal", attack = 0, vibrato = 0, detune = 0, sub = 0, filter = "none", filter_env = 0, filter_vel = 0)
 }
 
+/// Flyygeli: huopavasara, kaksi kieltä; basso soi pitkään, diskantti lyhyesti. Vain, kun pankki
+/// tai asetukset eivät valitse aaltoa: muuten pohjana on `gm_program`in SID-flyygeli.
+fn piano() -> Map {
+    t!(string(); sustain = 1, decay = 7, decay_key = 0.6, release = 0.14, volume = 0.83, noise = 0.02,
+       scatter = 0.05, strike = 0.13, hardness = 0.6, damp = 0.5, stiff = 0.15, body = 0.2,
+       unison = 2, unison_detune = 2, unison_width = 0.35,
+       filter = "low", cutoff = 800, resonance = 0.707, filter_key = 0.4, filter_vel = 4)
+}
+
 fn gm_program() -> Vec<(i32, Map)> {
     let mut g: Vec<(i32, Map)> = vec![
         // piano
@@ -666,6 +675,7 @@ fn tail_defaults(m: &mut Map) {
         ("stiff", 0.0),
         ("octave", 0.0),
         ("fm_hz", 0.0),
+        ("decay_key", 0.0),
     ] {
         m.insert(k, V::N(v));
     }
@@ -677,7 +687,7 @@ fn programs() -> &'static Vec<(i32, Map)> {
 }
 
 /// Kanavan (`drums` = rumpukanava) GM-oletussoitin soittimella `program` (0–127, `None` = ei soitinvaihtoa).
-pub(crate) fn default_instrument(program: Option<i32>, drums: bool) -> Map {
+pub(crate) fn default_instrument(program: Option<i32>, drums: bool, sid_piano: bool) -> Map {
     let mut m = Map::new();
     if drums {
         for (k, v) in [
@@ -741,7 +751,9 @@ pub(crate) fn default_instrument(program: Option<i32>, drums: bool) -> Map {
     };
     m.insert("reverb", V::N(reverb));
     tail_defaults(&mut m);
-    if let Some((_, kw)) = programs().iter().find(|(q, _)| *q == p) {
+    if p == 0 && !sid_piano {
+        m.extend(piano());
+    } else if let Some((_, kw)) = programs().iter().find(|(q, _)| *q == p) {
         for (k, v) in kw {
             m.insert(k, v.clone());
         }

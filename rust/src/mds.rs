@@ -1573,7 +1573,8 @@ impl Mds {
             wv.fbase *= r;
             wv.lfo_depth *= r;
             if wv.wave == W_STRING {
-                self.string_on(w, inn, vel, inn.decay);
+                let t60 = self.v[w].md_t60;
+                self.string_on(w, inn, vel, t60);
             }
             let r1 = self.rnd();
             let wv = &mut self.v[w];
@@ -1608,6 +1609,12 @@ impl Mds {
     fn note_on_ch(&mut self, ch: usize, note: i32, velocity: i32) {
         let inn = self.inst[ch];
         let vel = velocity as f32 / 127.0;
+        // decay_key lyhentää korkeita ja pidentää matalia (piano, kitara, harppu)
+        let dec = if inn.decay_key > 0.0 {
+            inn.decay * (261.63 / note_hz(note + inn.transpose)).powf(inn.decay_key)
+        } else {
+            inn.decay
+        };
         if inn.wave == mw::DRUMS {
             self.dvel = vel;
             self.drum(ch, note, vel * inn.volume, inn.kit);
@@ -1680,13 +1687,13 @@ impl Mds {
             v.pwm = inn.pwm;
             v.pwm_rate = inn.pwm_rate;
             v.attack = inn.attack;
-            v.decay = inn.decay;
+            v.decay = dec;
             v.sustain = inn.sustain;
             v.release = inn.release;
             if inn.vel_attack > 0.0 {
                 v.attack *= 1.0 + inn.vel_attack * (1.0 - vel);
             }
-            v.k_dec = exp_coef(inn.decay, rate);
+            v.k_dec = exp_coef(dec, rate);
             v.k_rel = exp_coef(inn.release, rate);
             v.vel = vel * inn.volume;
             v.gate = 1;
@@ -1704,10 +1711,10 @@ impl Mds {
         }
         if inn.wave == mw::MODAL {
             let v = &mut self.v[i];
-            phys::modal_on(&mut self.rng, rate, self.inv_rate, v, &inn, vel);
+            phys::modal_on(&mut self.rng, rate, self.inv_rate, v, &inn, vel, dec);
         }
         if inn.wave == mw::STRING {
-            self.string_on(i, &inn, vel, inn.decay);
+            self.string_on(i, &inn, vel, dec);
         }
         {
             let v = &mut self.v[i];
@@ -1866,7 +1873,7 @@ impl Mds {
             v.fbase *= 2.0;
             v.lfo_depth *= 2.0;
             v.vel *= inn.octave;
-            self.string_on(w, &inn, vel, 0.7 * inn.decay);
+            self.string_on(w, &inn, vel, 0.7 * dec);
         }
     }
 
