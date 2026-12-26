@@ -30,11 +30,15 @@ const W_MODAL: u8 = 6;
 const W_STRING: u8 = 7;
 
 const RETRIG_FADE: f32 = 0.005;
+/// Hiljennetyn kanavan nousu kuuluviin (s): ei naksahda, mutta isku kuuluu heti.
+const HEARD_RISE: f32 = 0.008;
 pub(crate) const FILTER_STEP: u32 = 32;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Voice {
     pub(crate) active: u8,
+    /// paljonko puuttuu täydestä tasosta (`set_heard`): 1 = hiljaa
+    hush: f32,
     wave: u8,
     filtered: u8,
     pub(crate) perc: u8,
@@ -229,11 +233,8 @@ pub struct Mds {
     bend: [f32; 16],
     /// kanavan viritys tehosteille (`tune`), 1 = ei siirtoa
     tune: [f32; 16],
-    /// kanavan taso ohjainten päällä (`set_level`), kohde ja askel näytettä kohti
-    level: [f32; 16],
-    level_to: [f32; 16],
-    level_step: [f32; 16],
-    level_glides: bool,
+    /// kanavan uudet nuotit alkavat hiljaa (`set_heard`)
+    muted: [bool; 16],
     pedal: [u8; 16],
     last_f: [f32; 16],
     arp_n: [u8; 16],
@@ -1068,10 +1069,7 @@ impl Mds {
             pan: [0.0; 16],
             bend: [0.0; 16],
             tune: [1.0; 16],
-            level: [1.0; 16],
-            level_to: [1.0; 16],
-            level_step: [0.0; 16],
-            level_glides: false,
+            muted: [false; 16],
             pedal: [0; 16],
             last_f: [0.0; 16],
             arp_n: [0; 16],
@@ -1622,6 +1620,8 @@ impl Mds {
                 || o.ch as usize != ch
                 || o.note as i32 != note
                 || o.retired != 0
+                // hiljainen nuotti ei katkaise kuuluvan loppua
+                || (self.muted[ch] && o.hush == 0.0)
             {
                 continue;
             }
@@ -1955,9 +1955,7 @@ impl Mds {
         self.looping = None;
         self.held = false;
         self.free = false;
-        self.level = [1.0; 16];
-        self.level_to = [1.0; 16];
-        self.level_glides = false;
+        self.muted = [false; 16];
         let Some(song) = song else { return };
         if song.events.is_empty() && song.length_ms == 0 {
             return;
@@ -2045,38 +2043,12 @@ impl Mds {
         }
     }
 
-    /// Kanavan taso 0..1 MIDI-ohjainten (CC 7 ja 11) päällä: se ei muuta niitä, ja kappale soi
-    /// eteenpäin hiljaisenakin. Liukuu `glide_sec` sekunnissa, 0 = heti. Uusi kappale alkaa
-    /// tasosta 1. Kanavat ovat 0..15.
-    pub fn set_level(&mut self, ch: u8, level: f32, glide_sec: f32) {
-        let c = (ch & 15) as usize;
-        let to = level.clamp(0.0, 1.0);
-        self.level_to[c] = to;
-        let n = glide_sec * self.rate as f32;
-        if n > 1.0 {
-            self.level_step[c] = (to - self.level[c]) / n;
-            self.level_glides = true;
-        } else {
-            self.level[c] = to;
-        }
-    }
-
-    /// Tasojen liuku yhden näytteen verran.
-    fn glide_levels(&mut self) {
-        self.level_glides = false;
-        for c in 0..16 {
-            let left = self.level_to[c] - self.level[c];
-            if left == 0.0 {
-                continue;
-            }
-            let step = self.level_step[c];
-            if step == 0.0 || left.abs() <= step.abs() {
-                self.level[c] = self.level_to[c];
-            } else {
-                self.level[c] += step;
-                self.level_glides = true;
-            }
-        }
+    /// Kuuluuko kanava (0..15). Hiljainen kanava soi eteenpäin, joten se tulee takaisin oikeasta
+    /// kohdasta: myös silloin soivat nuotit nousevat kuuluviin (`HEARD_RISE`). Hiljennettäessä
+    /// kuuluvat nuotit soivat loppuun, ja vasta uudet alkavat hiljaa. Uuden kappaleen kaikki
+    /// kanavat kuuluvat.
+    pub fn set_heard(&mut self, ch: u8, heard: bool) {
+        self.muted[(ch & 15) as usize] = !heard;
     }
 
     /// fade_sec <= 0: heti, muuten liukuva hiljennys.
@@ -2312,9 +2284,6 @@ impl Mds {
             return;
         };
         let (mut ml, mut mr, mut sl, mut sr) = (ext[0], ext[1], ext[0], ext[1]);
-        if self.level_glides {
-            self.glide_levels();
-        }
         let mut edge = false;
         if self.frame_len > 0.0 {
             self.frame_acc += 1.0;
@@ -2332,6 +2301,11 @@ impl Mds {
                 continue;
             }
             let ch = v.ch as usize;
+            if v.n == 0 && self.muted[ch] {
+                v.hush = 1.0;
+            } else if v.hush > 0.0 && !self.muted[ch] {
+                v.hush = (v.hush - inv_rate / HEARD_RISE).max(0.0);
+            }
             if edge && v.framed != 0 {
                 v.frames += 1;
                 v.tq = v.frames as f32 / frame_rate;
@@ -2385,7 +2359,7 @@ impl Mds {
                 v,
             ) * self.vol[ch]
                 * self.expr[ch]
-                * self.level[ch];
+                * (1.0 - v.hush);
             if SPLIT {
                 let g = self.gain * volume;
                 out[ch][0] += x * v.gl * g;

@@ -626,40 +626,37 @@ fn a_released_song_rings_out() {
     assert!(m.position() < 44100, "loppuja tapahtumia ei odoteta");
 }
 
-/// Kanavan taso liukuu ohjainten päällä, ja kappale soi eteenpäin hiljaisenakin.
+/// Hiljainen kanava soi eteenpäin ja palaa oikeasta kohdasta. Hiljennettäessä soivat nuotit
+/// soivat loppuun.
 #[test]
-fn a_channels_level_glides() {
-    let play = |set: &dyn Fn(&mut Mds)| {
+fn a_channel_goes_silent_and_comes_back() {
+    let play = |heard: bool| {
         let mut m = Mds::new(44100, 21);
         m.play(Some(Arc::new(test_song())));
-        set(&mut m);
+        (0..16).for_each(|c| m.set_heard(c, heard));
         m
     };
-    let mut full = play(&|_| {});
-    let mut mute = play(&|m| (0..16).for_each(|c| m.set_level(c, 0.0, 0.0)));
+    let sample = |m: &mut Mds| {
+        let (mut l, mut r) = (0.0, 0.0);
+        m.sample(&mut l, &mut r);
+        l
+    };
+    let mut full = play(true);
+    let mut mute = play(false);
     assert!(run(&mut full, 4410) > 0.0);
     assert_eq!(run(&mut mute, 4410), 0.0);
     assert_eq!(mute.position(), full.position());
-    // ylös: samat näytteet kuin koko ajan soineella
-    (0..16).for_each(|c| mute.set_level(c, 1.0, 0.01));
-    let (mut a, mut b) = ([0.0f32; 2], [0.0f32; 2]);
-    let mut worst = 0.0f32;
+    (0..16).for_each(|c| mute.set_heard(c, true));
     for k in 0..4410 {
-        (a, b) = ([0.0; 2], [0.0; 2]);
-        let [l, r] = &mut a;
-        full.sample(l, r);
-        let [l, r] = &mut b;
-        mute.sample(l, r);
-        assert!(b[0].abs() <= a[0].abs() + 1e-6, "{k}");
-        worst = if k > 441 {
-            worst.max((a[0] - b[0]).abs())
-        } else {
-            0.0
-        };
+        let (a, b) = (sample(&mut full), sample(&mut mute));
+        assert!(k < 441 || a == b, "{k}: {a} {b}");
     }
-    assert_eq!((worst, a), (0.0, b));
-    // uusi kappale alkaa täydestä tasosta
-    mute.set_level(0, 0.0, 0.0);
+    // soiva nuotti ei muutu, kun kanava hiljenee
+    (0..16).for_each(|c| mute.set_heard(c, false));
+    for k in 0..441 {
+        assert_eq!(sample(&mut full), sample(&mut mute), "{k}");
+    }
+    // uuden kappaleen kanavat kuuluvat
     mute.play(Some(Arc::new(test_song())));
     assert!(run(&mut mute, 4410) > 0.0);
 }
