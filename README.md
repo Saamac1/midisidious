@@ -196,7 +196,7 @@ Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen os
   muukalaiset (rengasmodulaatio), kaiut, telemetria (epäharmoninen FM, suodatin hyppii)
 - leadit 81, 82, 85, 86: pulssilead, sync-pyyhkäisy, metallilead, vokooderi
 - orkesteri avaruudessa: lasipiano (1), metalliurut (20), lasibasso (33), dronebassot (39–40),
-  tummat jousidronet (41–45, 49–50), pisarat ja lasiharppu (46–47), avaruuskuoro (53),
+  avaruusjouset GM-jousien pohjalta (41–45, 49–50), pisarat ja lasiharppu (46–47), avaruuskuoro (53),
   syntikkavaski (57–61), lasipuhaltimet (69–73)
 
 **fantasy** (`tools/banks/fantasy.cfg`): keskiajan ja renessanssin soittimia, 72 kpl. GM-numero on lähin
