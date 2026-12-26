@@ -390,6 +390,16 @@ class Mid2cTest(unittest.TestCase):
                 with self.assertRaisesRegex(mid2c.MidiError, msg):
                     self.convert(midi([notes]), "[song]\nbank = testi\n")
 
+    def test_gm_bank_by_name(self):
+        self.assertIn("gm", mid2c.banks())
+        self.assertEqual(mid2c.read_bank("gm"), {})
+        gm, scifi = mid2c.default_instrument(48, 0), mid2c.make_instrument(0, 48, {}, "scifi")
+        self.assertNotEqual(gm, scifi)
+        self.assertEqual(mid2c.make_instrument(0, 48, {}, "gm"), gm)
+        self.assertEqual(mid2c.make_instrument(0, 48, {(1, None): {"bank": "gm"}}, "scifi"), gm)      # [N] voittaa
+        self.assertEqual(mid2c.make_instrument(1, 48, {(1, None): {"bank": "gm"}}, "scifi"), scifi)   # muut kanavat
+        self.assertEqual(mid2c.make_instrument(9, None, {(10, None): {"bank": "gm"}}, "popjazz")["kit"], "standard")
+
     def test_scifi_bank(self):
         self.assertIn("scifi", mid2c.banks())
         b = mid2c.read_bank("scifi")

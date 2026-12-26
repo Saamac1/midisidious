@@ -175,6 +175,16 @@ INI-muotoa tiedostossa `tools/banks/NIMI.cfg`, mutta siinä on vain osiot `[DEFA
 ole, soi GM-soittimena. Kappaleen omat asetukset voittavat pankin. `[10]`-osiossa on vain `kit`: rumpusetti,
 jota käytetään, kun kappale ei valitse omaansa (soittimella 33, 41 tai 49 tai asetuksella `[10] kit`).
 
+GM-pankin nimi on `gm`: `[song] bank = gm` tai `render.py --bank gm` soittaa kappaleen GM-soittimilla, ja
+`[N] bank = gm` palauttaa yhden kanavan GM-soittimiin, vaikka kappaleella on muu pankki:
+
+```ini
+[song]
+bank = scifi
+[3]
+bank = gm        # kanavan 3 jouset GM-pankista
+```
+
 Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen osiot (alla).
 
 **scifi** (`tools/banks/scifi.cfg`): Waldorf/PPG-tyyliset dronet, tasot GM:n mukaiset:
@@ -186,7 +196,7 @@ Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen os
   muukalaiset (rengasmodulaatio), kaiut, telemetria (epäharmoninen FM, suodatin hyppii)
 - leadit 81, 82, 85, 86: pulssilead, sync-pyyhkäisy, metallilead, vokooderi
 - orkesteri avaruudessa: lasipiano (1), metalliurut (20), lasibasso (33), dronebassot (39–40),
-  tummat jousidronet (41–45, 49–50), pisarat ja lasiharppu (46–47), avaruuskuoro (53),
+  avaruusjouset GM-jousien pohjalta (41–45, 49–50), pisarat ja lasiharppu (46–47), avaruuskuoro (53),
   syntikkavaski (57–61), lasipuhaltimet (69–73)
 
 **fantasy** (`tools/banks/fantasy.cfg`): keskiajan ja renessanssin soittimia, 72 kpl. GM-numero on lähin
