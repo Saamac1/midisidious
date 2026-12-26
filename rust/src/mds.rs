@@ -1230,6 +1230,8 @@ impl Mds {
                 || v.note != self.dnote
                 || v.comp as i32 != comp
                 || v.wave != wave
+                // hiljainen isku ei jatka kuuluvaa
+                || (self.muted[ch] && v.hush == 0.0)
             {
                 continue;
             }
@@ -2301,7 +2303,8 @@ impl Mds {
                 continue;
             }
             let ch = v.ch as usize;
-            if v.n == 0 && self.muted[ch] {
+            // p0: jo soiva rumpu vaimennetaan, eikä se ala alusta
+            if v.n == 0 && v.p0 == 0.0 && self.muted[ch] {
                 v.hush = 1.0;
             } else if v.hush > 0.0 && !self.muted[ch] {
                 v.hush = (v.hush - inv_rate / HEARD_RISE).max(0.0);
