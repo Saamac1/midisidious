@@ -651,14 +651,16 @@ impl BankCache<'_> {
 }
 
 /// Kanavan ch (0–15) soitin soittimella program (0–127 tai None): GM-oletus, äänipankki ja asetukset.
+/// `drums`: onko rumpukanava.
 fn make_instrument(
     ch: usize,
+    drums: bool,
     program: Option<i32>,
     sections: &Sections,
     bank: Option<&str>,
     cache: &mut BankCache,
 ) -> Result<Map, String> {
-    let mut inst = default_instrument(program, ch);
+    let mut inst = default_instrument(program, drums);
     // näppäyksen kohina: vain kielelle ja kappaleelle, ei jos aalto vaihtuu
     let plucked = |m: &Map| matches!(m.get("wave").map(|v| v.s()), Some("string" | "modal"));
     let noise = if plucked(&inst) {
@@ -673,7 +675,7 @@ fn make_instrument(
             .and_then(|m| m.get("bank"))
             .map(|v| v.s().to_string())
     };
-    if ch != DRUM_CH {
+    if !drums {
         let bank = get_bank(Sec::Key(Some(ch as i32 + 1), None))
             .or_else(|| get_bank(Sec::Default))
             .or(bank.map(|s| s.to_string()));
@@ -688,15 +690,16 @@ fn make_instrument(
         }
     } else if inst.get("kit").is_some_and(|v| v.s() == "standard") {
         // kappale ei valitse settiä soittimella: pankin setti
-        let drums = Sec::Key(Some(DRUM_CH as i32 + 1), None);
-        if let Some(bank) = get_bank(drums).or(bank.map(|s| s.to_string()))
-            && let Some(m) = cache.get(&bank)?.get(&drums)
+        let kit = Sec::Key(Some(DRUM_CH as i32 + 1), None);
+        if let Some(bank) =
+            get_bank(Sec::Key(Some(ch as i32 + 1), None)).or(bank.map(|s| s.to_string()))
+            && let Some(m) = cache.get(&bank)?.get(&kit)
         {
             inst.extend(m.iter().map(|(k, v)| (*k, v.clone())));
         }
     }
     let mut order = Vec::new();
-    if ch != DRUM_CH {
+    if !drums {
         order.push(Sec::Default);
         order.push(Sec::Key(None, Some(p)));
     }
@@ -753,7 +756,7 @@ pub fn instrument(
         banks,
         read: BTreeMap::new(),
     };
-    let map = make_instrument(ch, program, &sections, bank, &mut cache)?;
+    let map = make_instrument(ch, drums, program, &sections, bank, &mut cache)?;
     Ok(c_inst(&map))
 }
 
@@ -965,7 +968,7 @@ pub fn load_song(
             }
         }
     }
-    let timed = smf::ticks_to_ms(div, &events)?;
+    let (drums, timed) = smf::drum_channels(smf::ticks_to_ms(div, &events)?);
     let mut programs: BTreeMap<u8, u8> = BTreeMap::new();
     for (_, e) in &timed {
         if let Raw::Midi(0xC0, ch, a, _) = e {
@@ -985,6 +988,7 @@ pub fn load_song(
     for (ch, slot) in insts.iter_mut().enumerate() {
         *slot = c_inst(&make_instrument(
             ch,
+            drums[ch],
             prog_of(ch as u8, &programs),
             &sections,
             bank.as_deref(),
@@ -1019,7 +1023,7 @@ pub fn load_song(
                 }
                 continue;
             }
-            Raw::Tempo(_) => continue,
+            _ => continue,
         };
         let mut ms = *raw_ms;
         if frame_ms != 0.0 {
@@ -1029,6 +1033,7 @@ pub fn load_song(
                 None => {
                     let m = make_instrument(
                         ch as usize,
+                        drums[ch as usize],
                         key.1,
                         &sections,
                         bank.as_deref(),
@@ -1057,6 +1062,7 @@ pub fn load_song(
                 current.insert(ch, a);
                 let inst = c_inst(&make_instrument(
                     ch as usize,
+                    drums[ch as usize],
                     Some(a as i32),
                     &sections,
                     bank.as_deref(),

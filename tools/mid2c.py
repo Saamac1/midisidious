@@ -86,9 +86,11 @@ yhdistelmällä on oma soitin. Osiot pienimmästä tärkeimpään:
 Rumpukanavalla 10 soitin valitsee setin: 49 (GS Orchestra) = orkesterisetti
 (patarummut 41–53), 33 = jazz, 41 = brush (vispilät), muut = vakiosetti;
 kit = standard / orchestra / jazz / brush / pop vaihtaa.
-[DEFAULT] ja [program P] eivät koske rumpukanavaa.
+Rolandin GS-komento (SysEx 40 1x 15) tekee muustakin kanavasta rumpukanavan tai kanavasta 10
+tavallisen; viimeinen komento ennen kanavan ensimmäistä nuottia ratkaisee.
+[DEFAULT] ja [program P] eivät koske rumpukanavia.
 
-[DEFAULT] koskee kaikkia kanavia paitsi rumpukanavaa 10. Tuntematon osio tai avain on virhe.
+[DEFAULT] koskee kaikkia kanavia paitsi rumpukanavia. Tuntematon osio tai avain on virhe.
 Vain Pythonin vakiokirjasto.
 """
 import argparse
@@ -103,7 +105,7 @@ import lz
 
 CFG_SUFFIX = ".cfg"
 OLD_CFG_SUFFIX = ".himmeli.cfg"      # nimi ennen 23.12.2026: luetaan yhä, jos uutta ei ole
-DRUM_CH = 9
+DRUM_CH = 9                          # GM; GS-komento voi muuttaa (drum_channels)
 
 WAVES = {"pulse50": (0, .5), "square": (0, .5), "pulse25": (0, .25), "pulse12": (0, .125),
          "triangle": (1, .5), "saw": (2, .5), "sine": (3, .5), "noise": (4, .5), "drums": (5, .5),
@@ -461,8 +463,9 @@ class MidiError(Exception):
     pass
 
 
-def default_instrument(program, ch):
-    if ch == DRUM_CH:
+def default_instrument(program, ch, drums=None):
+    """drums: onko kanava rumpukanava (None = GM: vain kanava 10)."""
+    if ch == DRUM_CH if drums is None else drums:
         return {"wave": "drums", "attack": 0, "decay": 0, "sustain": 0, "release": 0,
                 "volume": 1.0, "pan": 0.0, "transpose": 0, "vibrato": 0, "vibrato_rate": 5.5,
                 "pwm": 0, "pwm_rate": 0, **dict(zip(TONE_KEYS, NO_FILTER)), **SID_DEFAULT,
@@ -481,6 +484,35 @@ def default_instrument(program, ch):
 
 
 # ---- SMF-lukija -------------------------------------------------------------
+def gs_event(body):
+    """Rolandin GS-SysEx (ilman F0:aa): ('gs_drums', kanava, päällä), ('gs_reset',) tai None.
+    Tarkistussummaa ei vaadita: vanhoissa tiedostoissa se on usein väärin."""
+    if len(body) < 8 or body[0] != 0x41 or body[2:5] != b"\x42\x12\x40":
+        return None                                     # 41 laite 42 12 40 osoite osoite arvo ...
+    hi, lo, value = body[5], body[6], body[7]
+    if (hi, lo) == (0x00, 0x7F):
+        return ("gs_reset",)
+    if hi & 0xF0 == 0x10 and lo == 0x15 and value <= 2:   # USE FOR RHYTHM PART: 0 pois, 1–2 rummut
+        block = hi & 0x0F                               # lohko 0 = kanava 10, 1–9 = 1–9, A–F = 11–16
+        return ("gs_drums", DRUM_CH if block == 0 else block - 1 if block < 10 else block, value > 0)
+    return None
+
+
+def drum_channels(timed):
+    """(rumpukanavat, muut tapahtumat): kanavan tila sen ensimmäisen nuotin hetkellä, muuten lopussa."""
+    now, fixed, out = {DRUM_CH}, {}, []
+    for ms, ev in timed:
+        if ev[0] == "gs_reset":
+            now = {DRUM_CH}
+        elif ev[0] == "gs_drums":
+            (now.add if ev[2] else now.discard)(ev[1])
+        else:
+            if ev[0] == 0x90:
+                fixed.setdefault(ev[1], ev[1] in now)
+            out.append((ms, ev))
+    return {ch for ch in range(16) if fixed.get(ch, ch in now)}, out
+
+
 def read_vlq(data, i, where):
     v = 0
     for _ in range(4):
@@ -495,7 +527,8 @@ def read_vlq(data, i, where):
 
 
 def read_track(data, where):
-    """Palauttaa [(tick, järjestys, tapahtuma)], tapahtuma = ('tempo', us) tai (tyyppi, kanava, a, b)."""
+    """Palauttaa [(tick, järjestys, tapahtuma)], tapahtuma = ('tempo', us), gs_event tai
+    (tyyppi, kanava, a, b)."""
     out, i, tick, status, seq = [], 0, 0, None, 0
     while i < len(data):
         dt, i = read_vlq(data, i, where)
@@ -518,6 +551,10 @@ def read_track(data, where):
             continue
         if b in (0xF0, 0xF7):                           # SysEx
             ln, i = read_vlq(data, i + 1, where)
+            gs = gs_event(data[i:i + ln]) if b == 0xF0 else None
+            if gs:
+                out.append((tick, seq, gs))
+                seq += 1
             i += ln
             continue
         if b & 0x80:
@@ -723,16 +760,17 @@ def read_settings(path, bank=False):
     return song, sections
 
 
-def make_instrument(ch, program, sections, bank=None):
+def make_instrument(ch, program, sections, bank=None, drums=None):
     """Kanavan ch (0–15) soitin soittimella program (0–127 tai None): GM-oletus, äänipankki
-    (kanavan oma bank tai kappaleen) ja asetukset."""
-    inst = default_instrument(program, ch)
+    (kanavan oma bank tai kappaleen) ja asetukset. drums: onko rumpukanava (None = GM)."""
+    drums = ch == DRUM_CH if drums is None else drums
+    inst = default_instrument(program, ch, drums)
     plucked = inst["wave"] in ("string", "modal")
     noise = inst["noise"]
     if plucked:
         inst["noise"] = None                                # näppäyksen kohina: vain kielelle ja kappaleelle
     p = (program or 0) + 1
-    if ch != DRUM_CH:
+    if not drums:
         bank = sections.get((ch + 1, None), {}).get("bank") or sections.get("DEFAULT", {}).get("bank") or bank
         if bank:                                            # pankin [DEFAULT] vain sen omille soittimille
             b = read_bank(bank)
@@ -743,7 +781,7 @@ def make_instrument(ch, program, sections, bank=None):
         bank = sections.get((ch + 1, None), {}).get("bank") or bank
         if bank:
             inst.update(read_bank(bank).get((DRUM_CH + 1, None), {}))
-    order = ([] if ch == DRUM_CH else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
+    order = ([] if drums else ["DEFAULT", (None, p)]) + [(ch + 1, None), (ch + 1, p)]
     for sec in order:
         inst.update(sections.get(sec, {}))
     inst.pop("bank", None)
@@ -754,13 +792,13 @@ def make_instrument(ch, program, sections, bank=None):
 
 def convert(path):
     div, events = parse_midi(path)
-    timed = ticks_to_ms(div, events)
+    drum_chs, timed = drum_channels(ticks_to_ms(div, events))
     programs = {}
     for _, ev in timed:
         if ev[0] == 0xC0 and ev[1] not in programs:
             programs[ev[1]] = ev[2]
     settings, sections = read_settings(cfg_path(path))
-    insts = [make_instrument(ch, programs.get(ch), sections, settings["bank"]) for ch in range(16)]
+    insts = [make_instrument(ch, programs.get(ch), sections, settings["bank"], ch in drum_chs) for ch in range(16)]
     prog, prog_index, current = [], {}, dict(programs)     # soitinvaihtojen soittimet, samat kerran
     out = []
     order = {0x80: 0, 0xB0: 1, 0xE0: 2, 0xC0: 3, 0x90: 4}  # samalla hetkellä: pois ennen päälle
@@ -771,7 +809,7 @@ def convert(path):
         if frame_ms:                                        # frame_events: seuraavaan ruutuun
             key = (ch, current.get(ch))
             if key not in framed:
-                framed[key] = make_instrument(ch, current.get(ch), sections, settings["bank"])["frame"]
+                framed[key] = make_instrument(ch, current.get(ch), sections, settings["bank"], ch in drum_chs)["frame"]
             if framed[key]:
                 ms = math.ceil(raw_ms / frame_ms - 1e-9) * frame_ms
                 if kind == 0x90:
@@ -788,12 +826,12 @@ def convert(path):
             out.append((round(ms), order[kind], "MEV_BEND", ch, a, b))
         elif kind == 0xC0 and current.get(ch) != a:
             current[ch] = a
-            c = c_inst(make_instrument(ch, a, sections, settings["bank"]))
+            c = c_inst(make_instrument(ch, a, sections, settings["bank"], ch in drum_chs))
             if c not in prog_index:
                 if len(prog) >= MAX_PROG:
                     raise MidiError("%s: yli %d eri soitinta soitinvaihdoissa" % (path, MAX_PROG))
                 prog_index[c] = len(prog)
-                prog.append(make_instrument(ch, a, sections, settings["bank"]))
+                prog.append(make_instrument(ch, a, sections, settings["bank"], ch in drum_chs))
             out.append((round(ms), order[kind], "MEV_PROGRAM", ch, prog_index[c], 0))
     out.sort(key=lambda e: (e[0], e[1]))
     if not any(e[2] == "MEV_ON" for e in out):

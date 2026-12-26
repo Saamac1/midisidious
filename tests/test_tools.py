@@ -245,6 +245,26 @@ class Mid2cTest(unittest.TestCase):
         self.assertEqual(kit(None, "fantasy"), "standard")
         self.assertEqual(mid2c.make_instrument(9, None, {(10, None): {"bank": "popjazz"}})["kit"], "pop")   # [10] bank
 
+    def test_gs_drum_channels(self):
+        def gs(block, value, dev=0x10):                              # USE FOR RHYTHM PART; summa saa olla väärä
+            return bytes((0xF0, 10, 0x41, dev, 0x42, 0x12, 0x40, 0x10 | block, 0x15, value, 0, 0xF7))
+        reset = b"\xf0\x0a\x41\x10\x42\x12\x40\x00\x7f\x00\x41\xf7"
+
+        def drums(*ev):
+            song = self.convert(midi([[(0, e) for e in ev]]), "[DEFAULT]\nwave = saw\n[11]\nvolume = 0.5\n")
+            return [c + 1 for c in range(16) if song["insts"][c]["wave"] == "drums"], song
+        on = b"\x9a\x2a\x64"                                         # kanava 11
+        for ev, chans in (((on,), [10]), ((gs(10, 2), on), [10, 11]), ((gs(1, 1), on), [1, 10]),
+                          ((gs(9, 1), on), [9, 10]), ((gs(15, 1), on), [10, 16]), ((gs(0, 0), on), []),
+                          ((gs(10, 1), gs(10, 0), on), [10]), ((gs(10, 1), reset, on), [10]),
+                          ((reset, gs(10, 1), on), [10, 11]), ((gs(10, 1), on, reset), [10, 11]),
+                          ((on, gs(10, 1)), [10]), ((gs(10, 3), on), [10])):
+            with self.subTest(ev=ev):
+                self.assertEqual(drums(*ev)[0], chans)
+        song = drums(gs(10, 2), b"\xca\x00", on, b"\xca\x30", on)[1]
+        self.assertEqual((song["insts"][10]["volume"], song["insts"][10]["kit"]), (.5, "standard"))
+        self.assertEqual([(p["wave"], p["kit"]) for p in song["prog"]], [("drums", "orchestra")])
+
     def test_gm_bank(self):
         for p in range(128):                                         # jokainen soitin kelpaa C-dataksi
             with self.subTest(program=p):
