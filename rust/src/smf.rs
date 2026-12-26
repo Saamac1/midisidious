@@ -2,6 +2,8 @@
 //! Siirretty C-version työkaluista e30f60a. Lisäksi luetaan merkit (meta 0x06), tahtilaji
 //! (0x58) ja raidan loppu (0x2F) tahtikarttaa varten.
 
+use crate::gm::DRUM_CH;
+
 /// Raidan tapahtuma: tempo (µs neljännekselle), merkki (teksti) tai kanavaviesti.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Raw {
@@ -11,6 +13,9 @@ pub(crate) enum Raw {
     /// Raidan loppu: kertoo tauon, joka jatkuu viimeisen nuotin jälkeen
     End,
     Marker(String),
+    /// Rolandin GS-SysEx: kanava rummuiksi tai pois (USE FOR RHYTHM PART)
+    GsDrums(u8, bool),
+    GsReset,
     /// (tila & 0xF0, kanava, a, b); nuotti päälle voimakkuudella 0 on jo 0x80
     Midi(u8, u8, u8, u8),
 }
@@ -32,6 +37,48 @@ fn read_vlq(data: &[u8], mut i: usize, where_: &str) -> Result<(u64, usize), Str
         }
     }
     Err(format!("{where_}: liian pitkä vaihtuvanmittainen luku"))
+}
+
+/// Rolandin GS-SysEx ilman F0:aa (mid2c.py: gs_event). Tarkistussummaa ei vaadita: vanhoissa
+/// tiedostoissa se on usein väärin.
+fn gs_event(body: &[u8]) -> Option<Raw> {
+    let [0x41, _, 0x42, 0x12, 0x40, hi, lo, value, ..] = *body else {
+        return None;
+    };
+    if (hi, lo) == (0x00, 0x7F) {
+        return Some(Raw::GsReset);
+    }
+    if hi & 0xF0 == 0x10 && lo == 0x15 && value <= 2 {
+        // lohko 0 = kanava 10, 1–9 = 1–9, A–F = 11–16
+        let ch = match hi & 0x0F {
+            0 => DRUM_CH as u8,
+            b @ 1..=9 => b - 1,
+            b => b,
+        };
+        return Some(Raw::GsDrums(ch, value > 0));
+    }
+    None
+}
+
+/// Rumpukanavat ja muut tapahtumat (mid2c.py: drum_channels): kanavan tila sen ensimmäisen
+/// nuotin hetkellä, muuten lopussa.
+pub(crate) fn drum_channels(timed: Vec<(f64, Raw)>) -> ([bool; 16], Vec<(f64, Raw)>) {
+    let gm: [bool; 16] = std::array::from_fn(|c| c == DRUM_CH);
+    let (mut now, mut fixed) = (gm, [None; 16]);
+    let mut out = Vec::with_capacity(timed.len());
+    for (ms, ev) in timed {
+        match ev {
+            Raw::GsReset => now = gm,
+            Raw::GsDrums(ch, on) => now[ch as usize] = on,
+            _ => {
+                if let Raw::Midi(0x90, ch, ..) = ev {
+                    fixed[ch as usize].get_or_insert(now[ch as usize]);
+                }
+                out.push((ms, ev));
+            }
+        }
+    }
+    (std::array::from_fn(|c| fixed[c].unwrap_or(now[c])), out)
 }
 
 fn read_track(data: &[u8], where_: &str) -> Result<Vec<(u64, usize, Raw)>, String> {
@@ -80,6 +127,13 @@ fn read_track(data: &[u8], where_: &str) -> Result<Vec<(u64, usize, Raw)>, Strin
         }
         if b == 0xF0 || b == 0xF7 {
             let (ln, j) = read_vlq(data, i + 1, where_)?;
+            let end = (j + ln as usize).min(data.len());
+            if b == 0xF0
+                && let Some(gs) = gs_event(&data[j..end])
+            {
+                out.push((tick, seq, gs));
+                seq += 1;
+            }
             i = j + ln as usize;
             continue;
         }

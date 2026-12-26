@@ -675,10 +675,10 @@ fn programs() -> &'static Vec<(i32, Map)> {
     P.get_or_init(gm_program)
 }
 
-/// Kanavan `ch` (0–15) GM-oletussoitin soittimella `program` (0–127, `None` = ei soitinvaihtoa).
-pub(crate) fn default_instrument(program: Option<i32>, ch: usize) -> Map {
+/// Kanavan (`drums` = rumpukanava) GM-oletussoitin soittimella `program` (0–127, `None` = ei soitinvaihtoa).
+pub(crate) fn default_instrument(program: Option<i32>, drums: bool) -> Map {
     let mut m = Map::new();
-    if ch == DRUM_CH {
+    if drums {
         for (k, v) in [
             ("attack", 0.0),
             ("decay", 0.0),

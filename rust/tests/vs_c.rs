@@ -462,3 +462,45 @@ fn frame_mode_is_the_same() {
         opt,
     );
 }
+
+/// GS-komennot: kanava 11 rummuiksi (väärä tarkistussumma), kanava 10 tavalliseksi, nollaus lopussa.
+#[test]
+fn gs_drum_channels_are_the_same() {
+    if !tools_available() {
+        return;
+    }
+    let gs = |hi: u8, lo: u8, v: u8| {
+        vec![
+            0xF0, 10, 0x41, 0x10, 0x42, 0x12, 0x40, hi, lo, v, 0x4F, 0xF7,
+        ]
+    };
+    let mut ev = vec![
+        (0, gs(0x00, 0x7F, 0)),
+        (1, gs(0x1A, 0x15, 2)),
+        (1, gs(0x10, 0x15, 0)),
+        (2, vec![0xCA, 0]),
+        (1900, vec![0xCA, 48]),
+        (4000, gs(0x00, 0x7F, 0)),
+    ];
+    for (k, n) in [42u8, 44, 38, 36, 45, 57].into_iter().enumerate() {
+        let t = 10 + 480 * k as u32;
+        for ch in [9u8, 10] {
+            ev.push((t, vec![0x90 | ch, n, 100]));
+            ev.push((t + 200, vec![0x80 | ch, n, 0]));
+        }
+    }
+    let data = smf(vec![track(ev)], 480);
+    let song = load_song(
+        "gs.mid",
+        &data,
+        None,
+        &Banks::builtin(),
+        &SongOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(song.inst[10].wave, midisidious::wave::DRUMS);
+    assert_ne!(song.inst[9].wave, midisidious::wave::DRUMS);
+    let mid = tmp("gs.mid");
+    std::fs::write(&mid, data).unwrap();
+    compare("gs", &mid, None, &[], SongOptions::default());
+}

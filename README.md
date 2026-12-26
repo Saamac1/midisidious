@@ -35,7 +35,8 @@ musiikkimoottoriksi.
   `Mds`-rakenteessa, mitoitettu 48 kHz:lle); `-DMDS_REVERB=0` jättää kaiun
   pois kokonaan.
 - **Rummut** lasketaan kohinasta ja pudottavista sävelistä: bassorumpu,
-  virveli, hi-hatit, symbaalit, ride, tomit ja taputus (GM-kanava 10).
+  virveli, hi-hatit, symbaalit, ride, tomit ja taputus (GM-kanava 10
+  ja GS-komennolla valitut rumpukanavat).
   GS-orkesterisetti (rumpukanavan soitin 49): patarummut 41–53 oikeilla
   sävelkorkeuksilla, konserttibassorumpu, -virveli ja -symbaalit,
   kastanjetit. Saman rummun uusi lyönti herättää soivan äänen uudelleen,
@@ -156,7 +157,8 @@ soitinvaihdot kesken kappaleen kuuluvat. Oletus tulee General MIDI
 - särökitarat saturaatiolla, cembalo ja clavinet kapealla pulssilla
 
 MIDIn pankinvalintaa (CC 0/32) ei käytetä (äänipankki valitaan asetuksissa, ks. alla): GM-numeron variaatio soi GM-soittimena,
-ja sen voi korjata osiolla `[program P]`. Kanava 10 on rummut; sen soitin valitsee
+ja sen voi korjata osiolla `[program P]`. Kanava 10 on rummut, ja Rolandin
+GS-komento (SysEx `40 1x 15`) voi tehdä rumpukanavan muistakin; rumpukanavan soitin valitsee
 setin GS:n numeroin (33 = jazz, 41 = brush, 49 = orkesterisetti, muut = vakiosetti); `[10] kit = pop` valitsee popsetin.
 
 Setit **jazz**, **brush** ja **pop** (taulukko `KIT_PART`): jazzissa pieni viritetty bassorumpu, korkea virveli ja ride,
@@ -183,7 +185,7 @@ Järjestys: GM-oletus < pankin `[DEFAULT]` < pankin `[program P]` < kappaleen os
 - efektit 97–104: kidesade, elokuvadrone, kristalli (FM-kello), ilmakehä, säteily (sync),
   muukalaiset (rengasmodulaatio), kaiut, telemetria (epäharmoninen FM, suodatin hyppii)
 - leadit 81, 82, 85, 86: pulssilead, sync-pyyhkäisy, metallilead, vokooderi
-- orkesteri avaruudessa: lasipiano (1), metalliurut (20), sub-dronebassot (39–40),
+- orkesteri avaruudessa: lasipiano (1), metalliurut (20), lasibasso (33), dronebassot (39–40),
   tummat jousidronet (41–45, 49–50), pisarat ja lasiharppu (46–47), avaruuskuoro (53),
   syntikkavaski (57–61), lasipuhaltimet (69–73)
 
@@ -232,7 +234,7 @@ Osiot pienimmästä tärkeimpään (myöhempi voittaa):
 
 | Osio | Koskee |
 | --- | --- |
-| `[DEFAULT]` | kaikkia kanavia paitsi rumpukanavaa 10 |
+| `[DEFAULT]` | kaikkia kanavia paitsi rumpukanavia (10 ja GS-komennolla valitut) |
 | `[program P]` | GM-soitinta P (1–128, esim. 49 = String Ensemble 1) kaikilla kanavilla paitsi 10 |
 | `[N]` | kanavaa N (1–16), kaikkia sen soittimia |
 | `[N program P]` | kanavaa N soittimella P |
