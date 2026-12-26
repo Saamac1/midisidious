@@ -788,7 +788,7 @@ static float voice_sample(Mds *m, MdsVoice *v)
             float y = sin2pi(v->pfm + v->fm_fb * (v->fm_y1 + v->fm_y2) * (.5f / (2.0f * PI)));
             v->fm_y2 = v->fm_y1;
             v->fm_y1 = y;
-            v->pfm = advance(v->pfm, f * v->fm_ratio * m->inv_rate);
+            v->pfm = advance(v->pfm, (v->fm_hz > 0.0f ? v->fm_hz : f * v->fm_ratio) * m->inv_rate);
             off = v->fm_i * y * (1.0f / (2.0f * PI));
         }
         if (v->det > 1.0f) {                   /* detune: kaksi oskillaattoria ±detune/2, sama teho */
@@ -1347,11 +1347,12 @@ static void note_on(Mds *m, int ch, int note, int velocity)
     if ((in->fm_index > 0.0f || in->fm_env != 0.0f || in->fm_vel > 0.0f) && in->wave != MUS_NOISE && in->wave < MUS_MODAL) {
         v->fm = 1;                                           /* FM: 2 operaattoria (OPL2-tyyli) */
         v->fm_ratio = in->fm_ratio > 0.0f ? in->fm_ratio : 1.0f;
+        v->fm_hz = in->fm_hz;                                /* kiinteä modulaattori: ei seuraa säveltä */
         v->fm_base = in->fm_index + in->fm_vel * vel;
         v->fm_envi = in->fm_env;
         v->fm_dec = in->fm_decay;
         v->fm_fb = 1.5f * in->fm_feedback;
-        float lim = (.45f * (float)m->rate - v->fbase) / (v->fm_ratio * v->fbase) - 1.0f;
+        float lim = (.45f * (float)m->rate - v->fbase) / (v->fm_hz > 0.0f ? v->fm_hz : v->fm_ratio * v->fbase) - 1.0f;
         v->fm_imax = lim > 0.0f ? lim : 0.0f;
         fm_update(v, 0.0f);
     }
