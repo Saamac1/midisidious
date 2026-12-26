@@ -183,7 +183,9 @@ fn settings_errors_tell_the_line() {
     assert_eq!(e, "a.mid.cfg:3: [1] cutoff = 5 ei ole välillä 20.0–20000.0");
     let e = load("[song]\nbank = ei\n").unwrap_err();
     assert!(
-        e.starts_with("a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, gm, popjazz, scifi)"),
+        e.starts_with(
+            "a.mid.cfg:2: [song] tuntematon bank = ei (on: chiptune, fantasy, gm, popjazz, scifi)"
+        ),
         "{e}"
     );
     let e = load("[17]\n").unwrap_err();
@@ -516,4 +518,110 @@ fn the_gm_bank_has_a_name() {
     assert_ne!(load(Some("[song]\nbank = scifi\n")), gm);
     assert_eq!(load(Some("[song]\nbank = gm\n")), gm);
     assert_eq!(load(Some("[song]\nbank = scifi\n[1]\nbank = gm\n")), gm);
+}
+
+/// Yhden raidan MIDI-tiedosto, 480 tickiä neljänneksellä: (delta, tavut).
+fn midi(events: &[(u32, &[u8])]) -> Vec<u8> {
+    let mut t = vec![];
+    for (dt, e) in events {
+        for k in [21, 14, 7] {
+            if dt >> k != 0 {
+                t.push((dt >> k) as u8 & 0x7F | 0x80);
+            }
+        }
+        t.push(*dt as u8 & 0x7F);
+        t.extend_from_slice(e);
+    }
+    let mut m = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+    m.extend((t.len() as u32).to_be_bytes());
+    m.extend(t);
+    m
+}
+
+const ON: &[u8] = &[0x90, 60, 100];
+const OFF: &[u8] = &[0x80, 60, 0];
+const END: &[u8] = &[0xFF, 0x2F, 0];
+
+fn bars(mid: &[u8]) -> (Vec<f64>, Vec<f64>, f64, f32) {
+    let s = load_song(
+        "a.mid",
+        mid,
+        None,
+        &Banks::builtin(),
+        &SongOptions::default(),
+    )
+    .unwrap();
+    let round = |x: f64| (x * 1000.0).round() / 1000.0;
+    (
+        s.beats
+            .iter()
+            .filter(|b| b.bar)
+            .map(|b| round(b.ms))
+            .collect(),
+        s.beats.iter().map(|b| round(b.ms)).collect(),
+        round(s.bars_end),
+        s.tempo,
+    )
+}
+
+#[test]
+fn a_song_knows_its_bars() {
+    // 4/4 tempossa 120: vajaa toinen tahti täydentyy
+    let (bar, beat, end, tempo) = bars(&midi(&[(0, ON), (2400, OFF), (0, END)]));
+    assert_eq!(bar, [0.0, 2000.0]);
+    assert_eq!(beat.len(), 8);
+    assert_eq!((end, tempo), (4000.0, 120.0));
+    // nuotti yltää hiukan tahtiviivan yli: tahteja on yhä yksi
+    assert_eq!(bars(&midi(&[(0, ON), (1930, OFF), (0, END)])).2, 2000.0);
+    // raidan loppu tuo tyhjän tahdin
+    assert_eq!(bars(&midi(&[(0, ON), (480, OFF), (3360, END)])).2, 4000.0);
+}
+
+#[test]
+fn meters_and_tempos_shape_the_bars() {
+    // 3/4 tempossa 60; tempo 120 toisen tahdin puolivälissä; 6/8 kolmannesta tahdista
+    let m = midi(&[
+        (0, &[0xFF, 0x58, 4, 3, 2, 24, 8]),
+        (0, &[0xFF, 0x51, 3, 0x0F, 0x42, 0x40]),
+        (0, ON),
+        (1440 + 720, &[0xFF, 0x51, 3, 0x07, 0xA1, 0x20]),
+        (720, &[0xFF, 0x58, 4, 6, 3, 24, 8]),
+        (1440, OFF),
+        (0, END),
+    ]);
+    let (bar, beat, end, tempo) = bars(&m);
+    assert_eq!(bar, [0.0, 3000.0, 5250.0]);
+    assert_eq!(
+        beat,
+        [0.0, 1000.0, 2000.0, 3000.0, 4000.0, 4750.0, 5250.0, 6000.0]
+    );
+    assert_eq!((end, tempo), (6750.0, 60.0));
+}
+
+#[test]
+fn a_pickup_comes_before_the_first_bar() {
+    let m = midi(&[
+        (0, ON),
+        (480, OFF),
+        (0, b"\xFF\x06\x05start"),
+        (0, ON),
+        (1920, OFF),
+        (0, END),
+    ]);
+    let (bar, _, end, _) = bars(&m);
+    assert_eq!((bar, end), (vec![500.0], 2500.0));
+}
+
+/// Vapautus lopettaa nuotit mutta ei katkaise niitä.
+#[test]
+fn a_released_song_rings_out() {
+    let mut m = Mds::new(44100, 21);
+    m.play(Some(Arc::new(test_song())));
+    m.hold(true);
+    run(&mut m, 2205);
+    m.release();
+    assert!(run(&mut m, 441) > 0.0, "nuotti vaimenee");
+    run(&mut m, 44100);
+    assert!(!m.playing());
+    assert!(m.position() < 44100, "loppuja tapahtumia ei odoteta");
 }

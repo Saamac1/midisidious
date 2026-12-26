@@ -2016,6 +2016,23 @@ impl Mds {
         self.looping = from_ms;
     }
 
+    /// Lopettaa nuottien lukemisen: soivat nuotit vapautuvat ja vaimenevat kuin ne olisi päästetty
+    /// irti, rummut ja kaiku soivat loppuun, ja sitten kappale päättyy.
+    pub fn release(&mut self) {
+        if let Some(song) = &self.song {
+            self.ev = song.events.len();
+        }
+        self.looping = None;
+        self.held = false;
+        self.pedal = Default::default();
+        for v in self.v.iter_mut() {
+            if v.active != 0 && v.perc == 0 && v.gate != 0 {
+                v.held = 0;
+                release(v);
+            }
+        }
+    }
+
     /// fade_sec <= 0: heti, muuten liukuva hiljennys.
     pub fn stop(&mut self, fade_sec: f32) {
         if self.song.is_none() && !self.free {
