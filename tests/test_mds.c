@@ -953,6 +953,25 @@ static void test_fm(void)
     in = fm_inst(MUS_SINE, 4, 20);
     play_fm(&in, 108, 127, 0, fbuf);
     CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) == 0);
+    /* kiinteä modulaattori (fm_hz): A4:llä 880 Hz on sama kuin ratio 2 (fm_ratio ohitetaan), A5:llä eri */
+    for (int n = 69; n <= 81; n += 12) {
+        in = fm_inst(MUS_SINE, 2, 2);
+        play_fm(&in, n, 127, 0, abuf);
+        in = fm_inst(MUS_SINE, 7, 2);
+        in.fm_hz = 880;
+        play_fm(&in, n, 127, 0, fbuf);
+        double d = 0;
+        for (int i = 0; i < 2 * 4410; i++) d = fmax(d, fabs(abuf[i] - fbuf[i]));
+        CHECK(n == 69 ? d == 0 : d > .05);
+        CHECK(all_finite(fbuf, 44100));
+    }
+    /* Carsonin raja lasketaan kiinteästä taajuudesta: C8 + 180 Hz mahtuu, C8 + 8 kHz indeksillä 20 rajataan */
+    in = fm_inst(MUS_SINE, 4, 20);
+    in.fm_hz = 180;
+    play_fm(&in, 108, 127, 0, fbuf);
+    in = plain(MUS_SINE);
+    play_fm(&in, 108, 127, 0, abuf);
+    CHECK(memcmp(abuf, fbuf, sizeof(float) * 2 * 44100) != 0);
     /* SID–FM-hybridi: pulssi + FM eroaa pulssista; detune ja sync FM:n kanssa */
     in = plain(MUS_PULSE);
     play_fm(&in, 57, 127, 0, abuf);

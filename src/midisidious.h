@@ -127,6 +127,7 @@ typedef struct {
     float   body;              /* MUS_STRING 0..1: kaikukopan resonanssit */
     float   stiff;             /* MUS_STRING 0..1: jäykkyys, ylä-äänet hieman yläkanttiin (teräs, cembalo) */
     float   octave;            /* MUS_STRING 0..1: toinen kieli oktaavia ylempänä (cembalon 4', luutun bassoparit) */
+    float   fm_hz;             /* FM: modulaattorin kiinteä taajuus (Hz), ohittaa fm_ration; 0 = seuraa säveltä */
 } MusicInstrument;
 
 typedef struct {
@@ -185,6 +186,7 @@ typedef struct {
     float    tq;                             /* porrastettu aika (s) = frames / frame_rate */
     uint8_t  fm;                             /* FM käytössä */
     float    pfm, fm_y1, fm_y2;              /* modulaattorin vaihe ja kaksi edellistä arvoa (takaisinkytkentä) */
+    float    fm_hz;                          /* modulaattorin kiinteä taajuus (Hz), 0 = fm_ratio */
     float    fm_ratio, fm_base, fm_envi, fm_dec, fm_fb, fm_imax, fm_i;   /* nykyinen indeksi fm_i */
     float    fc_expr, vib_delay, vib_tone, lfo_ph;   /* jouset: ilmaisu -> suodatin, vibraton nousu ja vaihe */
     float    p0;                             /* rummun uudelleenlyönti: taso, josta nousu alkaa */

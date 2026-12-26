@@ -428,6 +428,26 @@ fn settings_are_the_same() {
     );
 }
 
+/// Kiinteä FM-modulaattori: sini, liukuva saha ja Carsonin raja
+#[test]
+fn fixed_modulator_is_the_same() {
+    if !tools_available() {
+        return;
+    }
+    let cfg = tmp("testi-fm-hz.cfg");
+    let text = "[1]\nwave = fm\nfm_index = 2\nfm_hz = 180\n\
+                [2]\nwave = saw\nglide = 0.2\nfm_index = 1\nfm_hz = 47.5\n\
+                [3]\nwave = fm\nfm_env = 20\nfm_decay = 0.04\nfm_hz = 8000\n";
+    std::fs::write(&cfg, text).unwrap();
+    compare(
+        "fm-hz",
+        &song_file(),
+        Some(&cfg),
+        &[],
+        SongOptions::default(),
+    );
+}
+
 #[test]
 fn pop_kit_is_the_same() {
     if !tools_available() {

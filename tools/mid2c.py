@@ -55,6 +55,7 @@ KAPPALE.mid.cfg (INI):
     frame = 0              # 1 = ruututilassa (oletus), 0 = modulaatiot tasaisina
     fm_index = 1.5         # FM (2 operaattoria): modulaatioindeksi, 0 = ei (wave = fm: sinikantaja) …
     fm_ratio = 1           # … modulaattori 1 × sävel (ei-kokonaisluku = kellot)
+    fm_hz = 180            # … tai kiinteästi 180 Hz sävelestä riippumatta (0 = fm_ratio)
     fm_env = 3             # lisäindeksiä nuotin alussa, laskee … (< 0: nousee, vaski)
     fm_decay = 0.4         # … tässä ajassa (s)
     fm_vel = 2             # lisäindeksiä täydellä voimakkuudella
@@ -139,7 +140,7 @@ FLOAT_KEYS = {"attack": (0, 10), "decay": (0, 10), "sustain": (0, 1), "release":
               "morph_decay": (0, 10), "sweep": (0, 1), "mod_rate": (0, 20), "morph_lfo": (-1, 1),
               "filter_lfo": (-4, 4), "unison_detune": (0, 100), "unison_width": (0, 1), "noise": (0, 1),
               "strike": (0, .5), "hardness": (0, 1), "scatter": (0, 1), "creak": (0, 2000), "creak_var": (0, 1),
-              "damp": (0, 1), "body": (0, 1), "stiff": (0, 1), "octave": (0, 1)}
+              "damp": (0, 1), "body": (0, 1), "stiff": (0, 1), "octave": (0, 1), "fm_hz": (0, 8000)}
 SONG_FLOAT_KEYS = {"volume": (0, 4), "bass": (-12, 12), "reverb": (0, 1), "room": (0, 1), "damping": (0, 1),
                    "frame_rate": (0, 400), "frame_events": (0, 1)}
 SONG_DEFAULT = {"volume": 1.0, "bass": 0.0, "reverb": 0.0, "room": .7, "damping": .5,
@@ -153,7 +154,7 @@ EXTRA_KEYS = ("tremolo", "tremolo_rate", "ring_mix", "reverb")
 FAMILY_REVERB = {4: .2, 6: .65, 11: .75}
 EXTRA_DEFAULT = {"tremolo": 0, "tremolo_rate": 5, "ring_mix": 1, "frame": 1}
 FM_KEYS = ("fm_ratio", "fm_index", "fm_env", "fm_decay", "fm_vel", "fm_feedback")
-FM_DEFAULT = dict(zip(FM_KEYS, (1, 0, 0, .5, 0, 0)))
+FM_DEFAULT = {**dict(zip(FM_KEYS, (1, 0, 0, .5, 0, 0))), "fm_hz": 0}
 BOW_KEYS = ("filter_expr", "vel_attack", "vibrato_delay", "vibrato_var", "vibrato_tone",
             "scoop", "scoop_time", "drift", "spread")
 BOW_DEFAULT = {**dict.fromkeys(BOW_KEYS, 0), "scoop_time": .05}
@@ -855,7 +856,7 @@ def c_inst(i):
             "%.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.4ff, %.2ff, %.4ff, %s, %.3ff, %.2ff, %.3ff, %.3ff, %d, "
             "%.4ff, %.3ff, %.3ff, %.4ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.2ff, %.3ff, "
             "%d, %d, %.3ff, %.3ff, %.3ff, %d, %.3ff, %d, %.3ff, %.3ff, %d, %.2ff, %.3ff, %.3ff, "
-            "%d, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff}") % (
+            "%d, %.3ff, %.3ff, %.3ff, %.2ff, %.3ff, %.3ff, %.3ff, %.3ff, %.3ff, %.2ff}") % (
         WAVE_C[wave], pw, i["attack"], i["decay"], i["sustain"], i["release"], i["volume"],
         i["pan"], i["vibrato_rate"], i["vibrato"], i["transpose"], i["pwm"], i["pwm_rate"],
         FILTER_C[FILTERS.index(i["filter"])], i["cutoff"], i["resonance"], i["filter_key"],
@@ -866,7 +867,7 @@ def c_inst(i):
         *tables(i), *(i[k] for k in WT_KEYS),
         1 if i["table"] in SERIES else int(i["sweep"]), i["mod_rate"], MOD_SHAPES.index(i["mod_shape"]),
         i["morph_lfo"], i["filter_lfo"], i["unison"], i["unison_detune"], i["unison_width"], i["noise"],
-        MATERIALS.index(i["material"]), *(i[k] for k in MODAL_KEYS))
+        MATERIALS.index(i["material"]), *(i[k] for k in MODAL_KEYS), i["fm_hz"])
 
 
 def tables(i):
